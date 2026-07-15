@@ -1,0 +1,28 @@
+{
+  "name": "tapeline",
+  "version": "0.1.0",
+  "description": "Tapeline - generates an Ableton Live performance-template scaffold for electronic music.",
+  "type": "module",
+  "main": "dist/extension.js",
+  "scripts": {
+    "build": "tsc --noEmit && tsx build.ts --production",
+    "build:dev": "tsc --noEmit && tsx build.ts",
+    "package": "npm run build && extensions-cli package",
+    "kill-host": "pkill -f ExtensionHostNodeModule || true",
+    "predev": "pkill -f ExtensionHostNodeModule || true",
+    "dev": "tsx build.ts && extensions-cli run . --live \"${ABLETON_LIVE_APP:-/Applications/Ableton Live 12 Beta.app}\"",
+    "start": "tsx build.ts && extensions-cli run --storage-directory .dev/storage --temp-directory .dev/temp",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@ableton-extensions/sdk": "file:.."
+  },
+  "devDependencies": {
+    "@ableton-extensions/cli": "file:../ableton-extensions-cli-1.0.0-beta.0.tgz",
+    "esbuild": "0.28.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.5"
+  }
+}
