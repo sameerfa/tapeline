@@ -1,4 +1,6 @@
 import {
+  DrumChain,
+  DrumRack,
   type AudioTrack,
   type ExtensionContext,
   type MidiClip,
@@ -100,15 +102,53 @@ async function createTracks(
   return byName;
 }
 
-async function loadDevices(track: AnyTrack, spec: TrackSpec, report: ApplyReport): Promise<void> {
+/**
+ * A Drum Rack with an empty Simpler on each pad the notes use: drag a
+ * sample onto a pad and it plays. (Dropping a whole kit preset on the track
+ * also works: the pads follow the standard layout.)
+ */
+async function buildDrumPads(context: Ctx, track: AnyTrack, spec: TrackSpec): Promise<void> {
+  const device = await track.insertDevice("Drum Rack", 0);
+  const rack = context.getObjectFromHandle(device.handle, DrumRack);
+  for (let i = 0; i < (spec.drumPads ?? []).length; i++) {
+    const pad = (spec.drumPads ?? [])[i];
+    if (!pad) continue;
+    const inserted = await rack.insertChain(i);
+    const chain = context.getObjectFromHandle(inserted.handle, DrumChain);
+    chain.receivingNote = pad.note;
+    await chain.insertDevice("Simpler", 0);
+  }
+}
+
+async function loadDevices(context: Ctx, track: AnyTrack, spec: TrackSpec, report: ApplyReport): Promise<void> {
+  // 1. Sound source: drum pads, or an instrument (none when you bring your own).
   let index = 0;
-  for (const device of spec.devices) {
+  if (spec.drumPads?.length) {
     try {
-      await track.insertDevice(device, index);
+      await buildDrumPads(context, track, spec);
+      index = 1;
+    } catch (e) {
+      report.failedDevices.push(`${spec.name}: Drum Rack pads`);
+      console.error(`[tapeline] could not build the Drum Rack on ${spec.name}`, e);
+    }
+  } else if (spec.instrument) {
+    try {
+      await track.insertDevice(spec.instrument, 0);
+      index = 1;
+    } catch (e) {
+      report.failedDevices.push(`${spec.name}: ${spec.instrument}`);
+      console.error(`[tapeline] could not load ${spec.instrument} on ${spec.name}`, e);
+    }
+  }
+  // 2. Effects, always after the sound source and never tied to it, so
+  //    swapping in Serum or Diva keeps them (and their automation jobs).
+  for (const effect of spec.effects) {
+    try {
+      await track.insertDevice(effect, index);
       index++;
     } catch (e) {
-      report.failedDevices.push(`${spec.name}: ${device}`);
-      console.error(`[tapeline] could not load ${device} on ${spec.name}`, e);
+      report.failedDevices.push(`${spec.name}: ${effect}`);
+      console.error(`[tapeline] could not load ${effect} on ${spec.name}`, e);
     }
   }
   if (spec.sends) {
@@ -152,7 +192,7 @@ async function build(
   await update("Loading instruments and effects...", 15);
   for (const spec of set.tracks) {
     const track = tracks.get(spec.name);
-    if (track) await loadDevices(track, spec, report);
+    if (track) await loadDevices(context, track, spec, report);
     if (signal.aborted) return;
   }
 

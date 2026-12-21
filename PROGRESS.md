@@ -2,6 +2,20 @@
 
 Last updated: 2026-12-08
 
+## v0.4.4 (2026-12-21): drop zones + your own synths
+
+- Tracks are now sound source + effects: `drumPads` (a Drum Rack with an
+  empty Simpler per used pad, via `insertChain` + `DrumChain.receivingNote`),
+  or `instrument`, then `effects`.
+- New dialog option, remembered in `storageDirectory/settings.json`: "Leave
+  synth tracks empty: I'll load mine". Notes, effects, sends and automation
+  are identical either way (a test checks it).
+- The cue sheet's "Set up your sounds, step by step" says per track where to
+  drag what, and which bars each audio track covers.
+- The Drums perc pool no longer uses the shaker (that pad lives on Hats).
+- Verify in Live: Drum Rack chains get their receiving notes, and empty
+  Simplers accept a dragged sample.
+
 ## v0.4.3 (2026-12-21): SDK 1.0.0-beta.2
 
 - Moved to SDK and CLI 1.0.0-beta.2, vendored in `vendor/` per Ableton's

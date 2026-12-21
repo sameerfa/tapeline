@@ -26,6 +26,7 @@
       const bpm = parseFloat(document.getElementById("bpm").value);
       const trackMode = document.getElementById("trackMode").value;
       closeWith({
+        instruments: document.getElementById("instruments").value,
         trackMode: trackMode === "" ? null : trackMode,
         seed: document.getElementById("seed").value.trim(),
         root: root === "" ? null : parseInt(root, 10),
@@ -112,6 +113,14 @@
       <option value="">Surprise me</option>
       <option value="calm">Calm: space, warmth, a slow walk</option>
       <option value="banger">Banger: hips, vocal chops, drops</option>
+    </select>
+  </label>
+
+  <label class="label" for="instruments">
+    <span>Instruments</span>
+    <select class="input" id="instruments">
+      <option value="live">Pick Live synths for me</option>
+      <option value="own">Leave synth tracks empty: I'll load mine (Serum, Diva...)</option>
     </select>
   </label>
 

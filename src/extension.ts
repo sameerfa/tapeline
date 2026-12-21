@@ -6,7 +6,7 @@ import { type GeneratedSet, type TapelineParams } from "./types.js";
 import { freshSeed } from "./seed.js";
 import { type Mode } from "./modes.js";
 import { buildCueSheetHtml } from "./cueSheet.js";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -49,7 +49,29 @@ function dataUrl(html: string): string {
   return `data:text/html,${encodeURIComponent(html)}`;
 }
 
-type DialogChoice = { seed: string; trackMode?: Mode; root?: number; mode?: string; bpm?: number };
+type DialogChoice = { seed: string; trackMode?: Mode; instruments: "live" | "own"; root?: number; mode?: string; bpm?: number };
+
+/** Small settings file in the extension's storage, so choices stick between runs. */
+type Settings = { instruments?: "live" | "own" };
+function settingsPath(context: ExtensionContext<"1.0.0">): string {
+  return join(context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir(), "settings.json");
+}
+function loadSettings(context: ExtensionContext<"1.0.0">): Settings {
+  try {
+    return JSON.parse(readFileSync(settingsPath(context), "utf8")) as Settings;
+  } catch {
+    return {};
+  }
+}
+function saveSettings(context: ExtensionContext<"1.0.0">, settings: Settings): void {
+  try {
+    const path = settingsPath(context);
+    mkdirSync(join(path, ".."), { recursive: true });
+    writeFileSync(path, JSON.stringify(settings, null, 2), "utf8");
+  } catch (e) {
+    console.error("[tapeline] could not save settings", e);
+  }
+}
 
 /** Dialog returns {seed, root, mode, bpm} (blank = auto) or null when cancelled. */
 function parseDialog(raw: string): DialogChoice | null {
@@ -62,8 +84,10 @@ function parseDialog(raw: string): DialogChoice | null {
     const mode = typeof p.mode === "string" && p.mode ? p.mode : undefined;
     const bpm = typeof p.bpm === "number" && Number.isFinite(p.bpm) && p.bpm > 0 ? p.bpm : undefined;
     const trackMode = p.trackMode === "calm" || p.trackMode === "banger" ? p.trackMode : undefined;
+    const instruments = p.instruments === "own" ? "own" : "live";
     return {
       seed,
+      instruments,
       ...(trackMode ? { trackMode } : {}),
       ...(root !== undefined ? { root } : {}),
       ...(mode ? { mode } : {}),
@@ -202,9 +226,14 @@ export function activate(activation: ActivationContext) {
 
   const run = (buildTracks: boolean): void => {
     void (async () => {
-      const raw = await context.ui.showModalDialog(dataUrl(dialogHtml), 380, 460);
+      const settings = loadSettings(context);
+      const html = settings.instruments === "own"
+        ? dialogHtml.replace('<option value="own">', '<option value="own" selected>')
+        : dialogHtml;
+      const raw = await context.ui.showModalDialog(dataUrl(html), 400, 520);
       const choice = parseDialog(raw);
       if (!choice) return; // cancelled
+      saveSettings(context, { ...settings, instruments: choice.instruments });
 
       const liveScale = readLiveScale(context);
       const key = {
@@ -214,6 +243,7 @@ export function activate(activation: ActivationContext) {
       const set = generateSet({
         seed: choice.seed,
         ...(choice.trackMode ? { mode: choice.trackMode } : {}),
+        instruments: choice.instruments,
         ...(liveScale ? { liveScale } : {}),
         ...(choice.bpm !== undefined ? { bpm: choice.bpm } : {}),
         ...(Object.keys(key).length > 0 ? { key } : {}),

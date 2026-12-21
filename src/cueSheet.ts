@@ -14,7 +14,7 @@ const esc = (s: string): string =>
 
 /**
  * Moves that need your hands. Everything else is already in the notes. FX
- * hits are notes too: once the FX pads have samples (see "Before you start"),
+ * hits are notes too: once the FX pads have samples (see the setup steps),
  * every riser and impact plays by itself. Delay throws are covered by their
  * automation line.
  */
@@ -33,7 +33,57 @@ const shortTrack = (name: string): string => (name.includes("·") ? (name.split(
 
 type Item = { html: string; job: boolean; id?: string };
 
-/** `firstSteps` go to the top of "Before you start" (e.g. "set Live's scale to ..."). */
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+/** Live's naming: MIDI 36 = C1. */
+const noteName = (n: number): string => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 2}`;
+
+/** Bar ranges where a role plays, merged across adjacent sections. */
+function playsIn(set: GeneratedSet, role: string): string {
+  const ranges: { from: number; to: number; names: string[] }[] = [];
+  for (const sec of set.sections) {
+    if (!sec.roles.includes(role as never)) continue;
+    const last = ranges[ranges.length - 1];
+    if (last && last.to === sec.startBar) {
+      last.to = sec.startBar + sec.lengthBars;
+      last.names.push(sec.name);
+    } else ranges.push({ from: sec.startBar, to: sec.startBar + sec.lengthBars, names: [sec.name] });
+  }
+  return ranges.map((r) => `bars ${r.from + 1}-${r.to} (${r.names.join(", ")})`).join(", ");
+}
+
+/** One plain step per track: where to drop what. */
+function setupStep(set: GeneratedSet, t: GeneratedSet["tracks"][number]): string | null {
+  const name = `<b>${esc(t.name)}</b>`;
+  if (t.drumPads?.length) {
+    const pads = t.drumPads.map((p) => `${noteName(p.note)} ${esc(p.label)}`).join(", ");
+    const what = t.role === "fx" ? " Every FX hit in the arrangement then plays by itself." : "";
+    return t.drumPads.length === 1
+      ? `${name}: drag a ${esc(t.drumPads[0]!.label)} sample onto the ${noteName(t.drumPads[0]!.note)} pad of the Drum Rack.${what}`
+      : `${name}: drag samples onto the Drum Rack pads <span class="pads">(${pads})</span>.${what}`;
+  }
+  if (t.role === "chops") {
+    return `${name}: drag a vocal (acapella, voice memo, sample) into the Simpler and switch it to <b>Slice</b> mode. Slices play from C1 up, so any vocal becomes the chop pattern.`;
+  }
+  if (t.kind === "audio") {
+    const where = playsIn(set, t.role);
+    return `${name}: drag your ${t.role === "field" ? "field recording (park, fountain, city walk)" : "voice memo or vocal"} onto the track at bar ${(set.sections.find((s) => s.roles.includes(t.role))?.startBar ?? 0) + 1}. It's meant for ${where || "wherever you like"}. Loop or stretch it to cover that.`;
+  }
+  return null; // synth tracks are grouped into one step, see synthStep()
+}
+
+/** One step for all synth tracks, so it doesn't repeat itself. */
+function synthStep(set: GeneratedSet): string | null {
+  const synths = set.tracks.filter((t) => !t.drumPads?.length && t.kind === "midi" && t.role !== "chops");
+  if (synths.length === 0) return null;
+  const names = synths.map((t) => `<b>${esc(t.name)}</b>`).join(", ");
+  if (synths.every((t) => !t.instrument)) {
+    return `${names}: drop your synths (Serum, Diva...) on these tracks. They land in front of the effects Tapeline set up, and the notes are already there.`;
+  }
+  const playing = synths.map((t) => `${esc(t.name)} on ${esc(t.instrument ?? "nothing yet")}`).join(", ");
+  return `${names}: they play on Live's synths (${playing}). To use your own, drop it on the track: Live swaps the instrument and keeps the effects after it.`;
+}
+
+/** `firstSteps` go to the top of the setup steps (e.g. "set Live's scale to ..."). */
 export function buildCueSheetHtml(set: GeneratedSet, firstSteps: string[] = []): string {
   const s = set.summary;
   const hasFx = set.band.includes("fx");
@@ -57,14 +107,16 @@ export function buildCueSheetHtml(set: GeneratedSet, firstSteps: string[] = []):
     return { job: false, html: `<div class="heard"><span class="tag">${tag}</span>${esc(m.label)} ${who}</div>` };
   };
 
-  const beforeYouStart = [
+  const setupSteps = [
     ...firstSteps.map(esc),
     `Delete Live's empty default tracks (1 MIDI, 2 MIDI, 3 Audio, 4 Audio) if they're in the set`,
-    ...s.todos.map((t) =>
-      t.track.startsWith("FX")
-        ? `<b>${esc(shortTrack(t.track))}</b>: load samples on pads C1 impact, C2 riser, D2 reverse swell, E2 tape stop. Every FX hit then plays by itself`
-        : `<b>${esc(shortTrack(t.track))}</b>: ${esc(t.todo)}`),
-    `Launch the <b>JAM</b> scene in Session view and swap sounds until the loop feels right`,
+    ...set.tracks.filter((t) => t.drumPads?.length && t.role !== "fx").map((t) => setupStep(set, t)).filter((x): x is string => x !== null),
+    ...(set.tracks.some((t) => t.drumPads?.length && t.role !== "fx")
+      ? [`Faster: drop one whole kit preset on each drum track instead. The pads follow the standard layout (C1 kick, D1 snare, F#1 hat...).`]
+      : []),
+    ...[synthStep(set)].filter((x): x is string => x !== null),
+    ...set.tracks.filter((t) => !t.drumPads?.length || t.role === "fx").map((t) => setupStep(set, t)).filter((x): x is string => x !== null),
+    `Launch the <b>JAM</b> scene in Session view and tweak sounds until the loop feels right`,
   ];
 
   const sectionsHtml = set.sections.map((sec) => {
@@ -158,7 +210,10 @@ h2{font-size:18px;color:#fff}
 .job input:checked+span{color:var(--dim);text-decoration:line-through}
 .quiet{color:var(--dim);margin-left:48px}
 body.jobs-only .row:not(.has-job),body.jobs-only .heard,body.jobs-only .marker{display:none}
-ul{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+ul,ol{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.step{display:inline-block;min-width:20px;color:var(--job);font-weight:700}
+.hint{color:var(--dim);font-size:12.5px;margin-top:10px}
+.pads{color:var(--dim)}
 </style></head><body>
 <h1>Cue sheet · ${esc(s.modeName)} · ${esc(s.journeyName)}</h1>
 <p class="meta"><b>${esc(s.keyLabel)}</b> · <b>${s.bpm} BPM</b> · ${s.totalBars} bars · ${esc(s.durationLabel)} · seed <span class="seed">${esc(s.seed)}</span></p>
@@ -169,7 +224,8 @@ ul{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 <span>Bar numbers match Live's bar ruler.</span>
 </div>
 <div class="bar"><div class="progress"><i id="p"></i></div><span id="pc"></span><button id="jobs">Only my jobs</button></div>
-<div class="start"><h3>Before you start</h3><ul>${beforeYouStart.map((t, i) => `<li>${checkbox(`start-${i}`, t)}</li>`).join("")}</ul></div>
+<div class="start"><h3>Set up your sounds, step by step</h3><ol>${setupSteps.map((t, i) => `<li>${checkbox(`start-${i}`, `<span class="step">${i + 1}</span>${t}`)}</li>`).join("")}</ol>
+<p class="hint">Every sample track is already wired: drop a sample on a pad or into a Simpler and it plays the notes Tapeline wrote. Effects sit after the sound source, so swapping synths keeps them.</p></div>
 ${sectionsHtml}
 <script>
 (function(){

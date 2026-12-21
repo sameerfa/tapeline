@@ -244,15 +244,24 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   const humanRng = rng.fork("humanize");
 
   // Only the band gets tracks. Instruments rotate, sends vary a little.
+  // With "own", synth tracks get no instrument (load Serum, Diva...), but the
+  // dice are still rolled so effects, sends and notes stay identical.
+  const instruments = params.instruments ?? "live";
   const instrumentRng = rng.fork("instruments");
-  let tracks: TrackSpec[] = TRACKS.filter((t) => t.role === "guide" || band.has(t.role)).map((t) => {
+  let tracks: TrackSpec[] = TRACKS.filter((t) => band.has(t.role)).map((t) => {
     // A sub needs a clean sine (Operator's default); a mid bassline wants grit.
     const pool = t.role === "bass"
       ? (style.bassRegister === "sub" ? ["Operator"] : ["Drift", "Analog", "Wavetable"])
       : INSTRUMENT_POOLS[t.role];
-    const devices = pool && t.devices.length > 0 ? [instrumentRng.pick(pool), ...t.devices.slice(1)] : t.devices;
+    const picked = pool && t.instrument ? instrumentRng.pick(pool) : t.instrument;
+    const isSynth = pool !== undefined;
     const nudge = (v: number): number => Math.round(Math.max(0, Math.min(1, v + instrumentRng.range(-0.05, 0.05))) * 100) / 100;
-    return { ...t, devices, ...(t.sends ? { sends: [nudge(t.sends[0]), nudge(t.sends[1])] as [number, number] } : {}) };
+    const { instrument: _template, ...rest } = t;
+    return {
+      ...rest,
+      ...(picked && !(isSynth && instruments === "own") ? { instrument: picked } : {}),
+      ...(t.sends ? { sends: [nudge(t.sends[0]), nudge(t.sends[1])] as [number, number] } : {}),
+    };
   });
 
   // Borrowed chords (0-2): 4 bars each. Their favourite spot is the end of
@@ -362,7 +371,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   // Auto Filter only where an automation note actually needs one.
   tracks = tracks.map((t) =>
     placedAutomation.some((a) => a.trackName === t.name && a.target.includes("Auto Filter"))
-      ? { ...t, devices: [...t.devices, "Auto Filter"] }
+      ? { ...t, effects: [...t.effects, "Auto Filter"] }
       : t,
   );
 
@@ -417,6 +426,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   return {
     seed,
     mode,
+    instruments,
     bpm,
     key,
     journeyId: journey.id,
@@ -440,10 +450,12 @@ export function generateSet(params: TapelineParams): GeneratedSet {
       `${style.percCycle.length}-step perc`,
       ...(band.has("chops") ? [style.chopStyle === "pad" ? "vocal pads" : "rhythmic vocal chops"] : []),
     ].join(" · "),
-    palette: tracks
-      .filter((t) => INSTRUMENT_POOLS[t.role] && t.devices[0])
-      .map((t) => `${shortTrack(t.name)}: ${t.devices[0]}`)
-      .join(" · "),
+    palette: instruments === "own"
+      ? "your own synths (synth tracks left empty)"
+      : tracks
+        .filter((t) => INSTRUMENT_POOLS[t.role] && t.instrument)
+        .map((t) => `${shortTrack(t.name)}: ${t.instrument}`)
+        .join(" · "),
     summary: {
       seed,
       modeName: profile.name,

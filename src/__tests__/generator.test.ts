@@ -94,8 +94,37 @@ describe("Live safety", () => {
     for (const set of sets) {
       for (const t of set.tracks) {
         const needs = set.automation.some((a) => a.trackName === t.name && a.target.includes("Auto Filter"));
-        expect(t.devices.includes("Auto Filter"), `${set.seed} ${t.name}`).toBe(needs);
-        expect(t.devices.some((d) => /Reverb|Echo|Delay/.test(d))).toBe(false);
+        expect(t.effects.includes("Auto Filter"), `${set.seed} ${t.name}`).toBe(needs);
+        expect(t.effects.some((d) => /Reverb|Echo|Delay/.test(d))).toBe(false);
+      }
+    }
+  });
+});
+
+describe("instruments vs effects", () => {
+  it("bringing your own synths changes nothing but the instrument slot", () => {
+    for (const seed of SEEDS.slice(0, 15)) {
+      const live = generateSet({ seed, instruments: "live" });
+      const own = generateSet({ seed, instruments: "own" });
+      // Same notes, same automation jobs, same effects and sends on every track.
+      expect(own.clips).toEqual(live.clips);
+      expect(own.automation).toEqual(live.automation);
+      expect(own.tracks.map(({ instrument: _i, ...t }) => t)).toEqual(live.tracks.map(({ instrument: _i, ...t }) => t));
+      for (const t of own.tracks) {
+        if (["bass", "acid", "chords", "texture", "motif", "air"].includes(t.role)) expect(t.instrument, t.name).toBeUndefined();
+        if (t.role === "chops") expect(t.instrument).toBe("Simpler"); // sample drop zones stay
+        if (["kick", "drums", "hats", "fx"].includes(t.role)) expect(t.drumPads?.length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("drum pads cover every drum note the track plays", () => {
+    for (const set of sets) {
+      for (const t of set.tracks.filter((x) => x.drumPads)) {
+        const pads = new Set(t.drumPads!.map((p) => p.note));
+        for (const c of set.clips.filter((x) => x.trackName === t.name)) {
+          for (const n of c.notes) expect(pads.has(n.pitch), `${set.seed} ${t.name} note ${n.pitch}`).toBe(true);
+        }
       }
     }
   });

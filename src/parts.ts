@@ -310,7 +310,7 @@ export function chooseStyle(rng: SeededRandom, peakFourFloor = true, profile?: M
     hatAccentEvery: rng.pick([2, 3, 4]),
     openHats: rng.pick([[2, 6, 10, 14], [6, 14], stepsOf(euclid(3, 16, rng.nextInt(0, 15)))]),
     percCycle: euclid(rng.nextInt(2, 3), percLength, rng.nextInt(0, percLength - 1)),
-    percPitch: rng.pick([DRUM.tomLow, DRUM.tomMid, DRUM.rim, DRUM.shaker]),
+    percPitch: rng.pick([DRUM.tomLow, DRUM.tomMid, DRUM.rim]), // pads that live on the Drums rack
     bass: rng.weighted(["rolling", "offbeat", "syncopated", "pulse", "walking"] as const, (b) => profile?.bassWeights[b] ?? 1),
     bassRegister: rng.chance(0.35) ? "mid" : "sub",
     bassSync: euclid(rng.pick([5, 7]), 16, rng.nextInt(0, 15)),

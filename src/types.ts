@@ -58,8 +58,18 @@ export type TrackSpec = {
   role: Role;
   kind: "midi" | "audio";
   color: number;
-  /** Built-in Live devices to load, in chain order. Failures are skipped. */
-  devices: string[];
+  /**
+   * The sound source: a built-in Live synth, or "Simpler" for sample tracks.
+   * Left out when you load your own synths (Serum, Diva...).
+   */
+  instrument?: string;
+  /** Sample drop zone: a Drum Rack with an empty Simpler on each of these pads. */
+  drumPads?: { note: number; label: string }[];
+  /**
+   * Audio effects, loaded after the instrument. Kept separate on purpose:
+   * effects and automation never depend on which synth plays the track.
+   */
+  effects: string[];
   /** -1 (left) .. 1 (right). */
   pan?: number;
   /** Send levels 0..1 to return A (reverb) and B (delay) of a default Live set. */
@@ -191,6 +201,7 @@ export type Summary = {
 export type GeneratedSet = {
   seed: string;
   mode: Mode;
+  instruments: "live" | "own";
   bpm: number;
   key: KeyInfo;
   journeyId: string;
@@ -225,6 +236,8 @@ export type TapelineParams = {
   liveScale?: { root: number; intervals: number[]; name: string };
   /** Calm or Banger. Left out = the seed decides. */
   mode?: Mode;
+  /** "live": Tapeline picks built-in synths. "own": synth tracks stay empty for yours. */
+  instruments?: "live" | "own";
   /** Typed into the dialog. Wins over Live's scale and the seed. */
   bpm?: number;
   key?: { root?: number; mode?: string };

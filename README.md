@@ -167,11 +167,21 @@ gets added to your set. `cue-sheet-example.html` in this folder is a sample.
   that differs from Live's, the summary and the top of the cue sheet tell you
   exactly which scale to choose.
 - **A JAM scene** in Session view.
+- **Drum Racks and Simplers** ready for your samples, and synth slots
+  either filled with Live synths or left empty for yours.
 
-What you still drop in yourself (the summary lists it too): a drum kit (notes
-use the standard layout: C1 kick, D1 snare, D#1 clap, F#1 closed hat, A#1
-open hat), FX samples, a field recording and a voice memo for the two audio
-tracks. You can also swap Drift on the Acid track for your Serum 2 patch.
+**Sample tracks come wired and waiting.** Kick, Drums, Hats and FX each get a
+Drum Rack with an empty Simpler on exactly the pads the notes hit; Vocal
+Chops gets a Simpler. Drag a sample onto a pad and it plays what Tapeline
+wrote. Or drop a whole kit preset on a drum track, since the pads follow the
+standard layout. The audio tracks wait for your field recording and vocal,
+and the cue sheet's setup steps say exactly which bars each one is meant for.
+
+**Instruments are separate from effects.** In the dialog, pick "Leave synth
+tracks empty: I'll load mine" and Bass, Chords, Pad, Lead, Arp and Acid come
+without a synth. Drop Serum, Diva or anything else on them. The choice is
+remembered. Either way, effects sit after the instrument and automation only
+targets effects and mixer controls, so swapping synths never breaks anything.
 
 ## Requirements
 
