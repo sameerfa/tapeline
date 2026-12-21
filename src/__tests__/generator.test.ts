@@ -102,14 +102,16 @@ describe("Live safety", () => {
 });
 
 describe("cue sheet", () => {
-  it("lists every automation job and every section, with a checkbox per job", () => {
+  it("lists every automation job, every mix hint and every section, with a checkbox per job", () => {
     for (const set of sets.slice(0, 15)) {
       const html = buildCueSheetHtml(set);
       const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       for (const a of set.automation) expect(html, `${set.seed} ${a.target}`).toContain(esc(a.shape));
       for (const sec of set.sections) expect(html).toContain(esc(sec.name));
       const boxes = (html.match(/type="checkbox"/g) ?? []).length;
-      expect(boxes).toBeGreaterThanOrEqual(set.automation.length);
+      const mixJobs = set.mixNotes.reduce((n, m) => n + m.text.split(" · ").length, 0);
+      expect(boxes).toBeGreaterThanOrEqual(set.automation.length + mixJobs);
+      expect(html).toContain('data-id="mix-0-0"'); // mix hints are checkboxes, not plain text
     }
   });
 });

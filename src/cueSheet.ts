@@ -93,14 +93,20 @@ export function buildCueSheetHtml(set: GeneratedSet, firstSteps: string[] = []):
       const jobs = items.some((i) => i.job) ? " has-job" : "";
       return `<div class="row${jobs}"><div class="when"><b>bar ${bar + 1}</b><span>${clock(bar, set.bpm)}</span></div><div class="what">${items.map((i) => i.html).join("")}</div></div>`;
     }).join("");
-    const mixNote = mix.get(sec.startBar);
+    // Mix hints are jobs too: one checkbox per hint.
+    const mixParts = (mix.get(sec.startBar) ?? "").split(" · ").map((t) => t.trim()).filter(Boolean);
+    const mixHtml = mixParts.length
+      ? `<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs">${mixParts
+          .map((t, i) => checkbox(`mix-${sec.index}-${i}`, esc(t)))
+          .join("")}</div></div>`
+      : "";
     return `<section>
 <header><div class="num">${String(sec.index + 1).padStart(2, "0")}</div><div>
 <h2>${esc(sec.name)}${sec.id === "moment" ? " ★" : ""}</h2>
 <p class="mood">${esc(sec.mood)}</p>
-<p class="range">bars ${sec.startBar + 1}-${end} · ${clock(sec.startBar, set.bpm)}-${clock(end, set.bpm)} · ${sec.lengthBars} bars · playing: ${esc(sec.roles.join(", "))}</p>
+<p class="range">bars ${sec.startBar + 1}-${end} · ${clock(sec.startBar, set.bpm)}-${clock(end, set.bpm)} · ${sec.lengthBars} bars · playing: ${esc(sec.roles.map((r) => set.tracks.find((t) => t.role === r)?.name ?? r).join(", "))}</p>
 </div></header>
-${mixNote ? `<div class="mix"><span class="tag mixtag">mix</span>${esc(mixNote)}</div>` : ""}
+${mixHtml}
 ${rows || `<p class="quiet">Nothing to do here. Listen.</p>`}
 </section>`;
   }).join("");
@@ -141,7 +147,9 @@ h2{font-size:18px;color:#fff}
 .mixtag{background:#333;color:var(--mix)}
 .jobtag{background:#3a2a10;color:var(--job)}
 .heard{color:#b9c6cc}
-.mix{color:var(--mix);margin:0 0 6px 48px;font-size:13px}
+.mix{display:flex;gap:4px;align-items:flex-start;margin:0 0 8px 48px;font-size:13px}
+.mix .mixtag{margin-top:3px}
+.mixjobs{display:flex;flex-direction:column;gap:4px}
 .marker{color:var(--accent);font-weight:600}
 .who{color:var(--dim);font-size:12px;margin-left:4px}
 .span{color:var(--job);font-size:12px;margin-left:6px;white-space:nowrap}
@@ -149,7 +157,7 @@ h2{font-size:18px;color:#fff}
 .job input{margin-top:3px;accent-color:var(--job);width:15px;height:15px;flex:none}
 .job input:checked+span{color:var(--dim);text-decoration:line-through}
 .quiet{color:var(--dim);margin-left:48px}
-body.jobs-only .row:not(.has-job),body.jobs-only .heard,body.jobs-only .mix,body.jobs-only .marker{display:none}
+body.jobs-only .row:not(.has-job),body.jobs-only .heard,body.jobs-only .marker{display:none}
 ul{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 </style></head><body>
 <h1>Cue sheet · ${esc(s.modeName)} · ${esc(s.journeyName)}</h1>
@@ -157,7 +165,7 @@ ul{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:6px}
 <p class="meta">Rules this one broke: ${broke}</p>
 <div class="legend">
 <span><span class="tag">in the notes</span>already playing, just listen for it</span>
-<span>☐ your job: tick it off when done</span>
+<span>☐ your job (automation and mix): tick it off when done</span>
 <span>Bar numbers match Live's bar ruler.</span>
 </div>
 <div class="bar"><div class="progress"><i id="p"></i></div><span id="pc"></span><button id="jobs">Only my jobs</button></div>

@@ -268,8 +268,8 @@ export function packLanes<T extends { startBar: number; lengthBars: number }>(
 
 const PHASE_MIX: Record<Phase, string> = {
   intro: "let it breathe, no compression. HPF the field recording ~150 Hz",
-  build: "hats high and quiet. HPF keys ~200 Hz until the bass arrives",
-  groove: "kick + sub own everything under 120 Hz: HPF the rest, sub in mono, light sidechain on keys/sky",
+  build: "hats high and quiet. HPF Chords ~200 Hz until the bass arrives",
+  groove: "kick + sub own everything under 120 Hz: HPF the rest, sub in mono, light sidechain on Chords and Pad",
   breakdown: "the low end can leave, that is the point. EQ the reverb return: cut lows, dip 300-500 Hz",
   peak: "loudest, not most crowded: if two parts fight in the mids, mute one. Check in mono",
   outro: "ease the master down 1-2 dB, keep the tail long so it loops back to bar 1",
@@ -278,8 +278,9 @@ const PHASE_MIX: Record<Phase, string> = {
 export function mixNote(section: LaidOutSection): string {
   const parts = [PHASE_MIX[section.blueprint.phase]];
   const r = new Set(section.roles);
-  if (r.has("acid") && r.has("chords")) parts.push("acid + keys share the mids: dip keys 1-2 kHz while acid plays");
-  if (r.has("motif") && r.has("air")) parts.push("hook leads, sparkle sits 4-6 dB under it");
-  if (r.has("vocal")) parts.push("voice chops: de-ess, and carve 2-4 kHz out of the keys");
+  if (r.has("acid") && r.has("chords")) parts.push("Acid + Chords share the mids: dip Chords 1-2 kHz while Acid plays");
+  if (r.has("motif") && r.has("air")) parts.push("Lead on top, Arp 4-6 dB under it");
+  if (r.has("chops")) parts.push("Vocal Chops: high-pass ~200 Hz, short reverb send so they stay punchy");
+  if (r.has("vocal")) parts.push("Vocal: de-ess, and carve 2-4 kHz out of Chords");
   return `MIX · ${parts.join(" · ")}`;
 }
