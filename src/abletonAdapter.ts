@@ -38,7 +38,7 @@ function toNoteDescriptions(notes: Note[]): NoteDescription[] {
 
 /**
  * Builds the generated track in the current Live Set: tracks with native
- * devices, arrangement clips full of notes, the guide lanes, a Session-view
+ * devices, arrangement clips full of notes, a Session-view
  * JAM scene and locators. One progress dialog, one undo step.
  */
 export async function applyToLive(context: Ctx, set: GeneratedSet): Promise<ApplyReport> {
@@ -156,7 +156,7 @@ async function build(
     if (signal.aborted) return;
   }
 
-  // --- 2. Arrangement clips (music + guide lanes) ---------------------------
+  // --- 2. Arrangement clips -------------------------------------------------
   const total = set.clips.length;
   let done = 0;
   const batchSize = 24;
@@ -169,7 +169,7 @@ async function build(
         const track = tracks.get(clip.trackName) as Midi | Audio | undefined;
         if (!track || !("createMidiClip" in track)) return;
         const c: Clip = await (track as Midi).createMidiClip(beats(clip.startBar), beats(clip.lengthBars));
-        c.name = clip.name;
+        if (clip.name) c.name = clip.name;
         c.color = clip.color;
         if (clip.notes.length > 0) c.notes = toNoteDescriptions(clip.notes);
       }),
@@ -190,7 +190,7 @@ async function build(
         const slot = track?.clipSlots[sceneIndex];
         if (!slot) return;
         const c = await slot.createMidiClip(beats(jam.lengthBars));
-        c.name = jam.name;
+        if (jam.name) c.name = jam.name;
         c.color = jam.color;
         c.looping = true;
         c.notes = toNoteDescriptions(jam.notes);

@@ -4,7 +4,6 @@
 
 import {
   BEATS_PER_BAR,
-  LANE_MIX,
   type GeneratedSet,
   type Move,
   type MoveKind,
@@ -34,10 +33,11 @@ const shortTrack = (name: string): string => (name.includes("·") ? (name.split(
 
 type Item = { html: string; job: boolean; id?: string };
 
-export function buildCueSheetHtml(set: GeneratedSet): string {
+/** `firstSteps` go to the top of "Before you start" (e.g. "set Live's scale to ..."). */
+export function buildCueSheetHtml(set: GeneratedSet, firstSteps: string[] = []): string {
   const s = set.summary;
   const hasFx = set.band.includes("fx");
-  const mix = new Map(set.clips.filter((c) => c.trackName === LANE_MIX).map((c) => [c.startBar, c.name.replace(/^MIX · /, "")]));
+  const mix = new Map(set.mixNotes.map((m) => [set.sections[m.sectionIndex]?.startBar ?? -1, m.text]));
   const markers = set.cueMarkers.filter((m) => !set.sections.some((sec) => sec.startBar === m.bar && m.name.startsWith(String(sec.index + 1).padStart(2, "0"))));
 
   const checkbox = (id: string, label: string): string =>
@@ -58,6 +58,7 @@ export function buildCueSheetHtml(set: GeneratedSet): string {
   };
 
   const beforeYouStart = [
+    ...firstSteps.map(esc),
     `Delete Live's empty default tracks (1 MIDI, 2 MIDI, 3 Audio, 4 Audio) if they're in the set`,
     ...s.todos.map((t) =>
       t.track.startsWith("FX")

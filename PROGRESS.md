@@ -2,6 +2,17 @@
 
 Last updated: 2026-12-08
 
+## v0.4.2 (2026-12-21): clean Arrangement
+
+- Removed the 5 guide lanes (SECTIONS, MOVES, AUTOMATION x2, MIX NOTES): the
+  cue sheet replaces them. Mix notes now travel in `set.mixNotes`.
+- Plain track names (Kick, Drums, Hats, Bass, Acid, Chords, Pad, Lead, Arp,
+  FX, Vocal Chops, Field Recording, Vocal). Music and JAM clips are unnamed
+  (locators mark the sections); FX clips keep their event names.
+- Scale: the SDK has no setter for the song or clip scale. When the track's
+  key differs from Live's, the summary and the cue sheet's first step say
+  which scale to set.
+
 ## v0.4.1 (2026-12-21): cue sheet
 
 - The guide lanes were hard to read (text crammed into 1-bar clip names), so

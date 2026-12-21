@@ -28,7 +28,7 @@ Pick one in the dialog, or leave it on "Surprise me" and the seed decides.
   - **Rhythmic vocal chops** through every groove and peak, with stutters
     into the next bar.
 
-**Vocal Chops track** (`VOX · Vocal Chops`): a Simpler loaded per run. Drop any
+**Vocal Chops track**: a Simpler loaded per run. Drop any
 vocal in (an acapella, a voice memo, a sample) and switch Simpler to Slice
 mode. The notes trigger slices from C1 upward. Tapeline writes a 2-3 slice
 "word" on a syncopated rhythm with an answer bar, the Fred again../house chop
@@ -133,7 +133,7 @@ logic.
 
 After each run, Tapeline writes a **cue sheet** and opens it in your browser,
 so it sits next to Live instead of in a dialog that blocks it. It's the same
-plan as the guide lanes, readable:
+plan, readable:
 
 - one block per section, with the feeling, bar range, time range and what's
   playing
@@ -151,24 +151,22 @@ track you already made, right-click a track header, choose **Tapeline: Cue
 Sheet Only (no tracks)**, and enter the same seed, mode, key and BPM. Nothing
 gets added to your set. `cue-sheet-example.html` in this folder is a sample.
 
-## How to read the set
+## What lands in Live
 
-The five top lanes are guides:
-
-- `SECTIONS`: where you are and the feeling to aim for (the first clip says
-  START HERE).
-- `MOVES`: what changes at that bar, and whose idea it borrows.
-- `AUTOMATION` / `AUTOMATION 2`: what to draw, e.g.
-  `Bass › Auto Filter cutoff: closed -> fully open over 8 bars`. The SDK
-  can't write envelopes, so these are instructions. An Auto Filter is loaded
-  only on tracks that get a filter note, and space automation rides the sends
-  to return A (reverb) and B (delay).
-- `MIX NOTES`: mix moves for each section (high-pass filtering, mono sub,
-  sidechain, where parts clash).
-
-Below them, tracks are ordered and coloured in families: `DRUMS ·`, `LOW ·`,
-`MID ·`, `HIGH ·`, `FX ·` and `AUDIO ·`. The SDK can't create group tracks,
-so select a family and press Cmd+G.
+- **Tracks with plain names** for what they play: Kick, Drums, Hats, Bass,
+  Acid, Chords, Pad, Lead, Arp, FX, Vocal Chops, Field Recording and Vocal
+  (only the ones in this run's band). They're ordered and coloured by family
+  (drums, bass, harmony, top, FX, vocals, audio). The SDK can't create group
+  tracks, so select a family and press Cmd+G.
+- **Clips with notes and no names.** Locators mark the sections, and the cue
+  sheet holds the plan. Nothing is cluttering the Arrangement.
+- **Tempo** set on the project.
+- **Scale:** the SDK can read Live's scale but can't set it, for the project
+  or for a clip. The smooth way is to set Live's scale first and leave
+  Key/Scale on Auto, so everything matches. If you pick a key in the dialog
+  that differs from Live's, the summary and the top of the cue sheet tell you
+  exactly which scale to choose.
+- **A JAM scene** in Session view.
 
 What you still drop in yourself (the summary lists it too): a drum kit (notes
 use the standard layout: C1 kick, D1 snare, D#1 clap, F#1 closed hat, A#1

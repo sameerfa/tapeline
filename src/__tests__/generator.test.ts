@@ -4,7 +4,7 @@ import { TRACKS } from "../templates.js";
 import { GOLDEN } from "../arrangementRecipes.js";
 import { freshSeed } from "../seed.js";
 import { buildCueSheetHtml } from "../cueSheet.js";
-import { BEATS_PER_BAR, LANE_MOVES, type GeneratedSet, type Role } from "../types.js";
+import { BEATS_PER_BAR, type GeneratedSet, type Role } from "../types.js";
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => `test-seed-${i}`);
 const sets = SEEDS.map((seed) => generateSet({ seed }));
@@ -245,9 +245,16 @@ describe("tendencies, not rules", () => {
     }
   });
 
-  it("the move lane is never empty, and FX events show up when FX is in the band", () => {
+  it("no guide lanes and no section names on music clips (the cue sheet and locators cover that)", () => {
     for (const set of sets) {
-      expect(set.clips.filter((c) => c.trackName === LANE_MOVES).length).toBeGreaterThan(5);
+      expect(set.tracks.some((t) => t.role === "guide")).toBe(false);
+      expect(set.clips.filter((c) => roleOf.get(c.trackName) !== "fx").every((c) => c.name === "")).toBe(true);
+    }
+  });
+
+  it("plenty of moves, and FX events show up when FX is in the band", () => {
+    for (const set of sets) {
+      expect(set.moves.length).toBeGreaterThan(5);
       if (set.band.includes("fx")) expect(clipsFor(set, "fx").length).toBeGreaterThan(0);
     }
   });

@@ -1,18 +1,13 @@
-// 5am33r Mode: the only mode. Track roster and section blueprints.
+// 5am33r: track roster and section blueprints.
 //
 // Mood: clear blue sky, parks, fountains, sunlight, a familiar city walk.
-// Hopeful but not cheesy. Beauty before impact. Bass arrives late.
+// Hopeful but not cheesy. Beauty before impact (usually).
 
 import {
   type Band,
   type Phase,
   type Role,
   type TrackSpec,
-  LANE_AUTOMATION,
-  LANE_AUTOMATION_2,
-  LANE_MIX,
-  LANE_MOVES,
-  LANE_SECTIONS,
 } from "./types.js";
 
 // Tempo and band odds live per mode in modes.ts.
@@ -52,14 +47,6 @@ export const ROLE_BAND: Record<Role, Band> = {
   guide: "mid",
 };
 
-const guide = (name: string, color = ROLE_COLOR.guide): TrackSpec => ({
-  name,
-  role: "guide",
-  kind: "midi",
-  color,
-  devices: [],
-});
-
 // Drum notes follow the General MIDI layout most Live drum kits use:
 // C1 kick, C#1 rim, D1 snare, D#1 clap, F1/G1 toms, F#1 closed hat,
 // G#1 pedal hat (shaker-ish), A#1 open hat, D#2 ride.
@@ -77,17 +64,13 @@ export const DRUM = {
 } as const;
 
 /**
- * Track order is the visual grouping: guide lanes on top, then DRUMS, LOW,
- * MID, HIGH, FX and AUDIO. Select a family and press Cmd+G to group it.
+ * Plain names for what each track plays, ordered low to high by family
+ * (drums, bass, harmony, top, FX, vocals, audio). Colours share a family
+ * too: select one and press Cmd+G to group it.
  */
 export const TRACKS: TrackSpec[] = [
-  guide(LANE_SECTIONS),
-  guide(LANE_MOVES, 0xff3b30),
-  guide(LANE_AUTOMATION, 0xff9f0a),
-  guide(LANE_AUTOMATION_2, 0xff9f0a),
-  guide(LANE_MIX, 0x8e8e93),
   {
-    name: "DRUMS · Kick",
+    name: "Kick",
     role: "kick",
     kind: "midi",
     color: ROLE_COLOR.kick,
@@ -95,7 +78,7 @@ export const TRACKS: TrackSpec[] = [
     todo: "drop a drum kit (C1 = kick)",
   },
   {
-    name: "DRUMS · Groove",
+    name: "Drums",
     role: "drums",
     kind: "midi",
     color: ROLE_COLOR.drums,
@@ -104,7 +87,7 @@ export const TRACKS: TrackSpec[] = [
     todo: "drop a drum kit (C#1 rim, D1 snare, D#1 clap, F1/G1 toms)",
   },
   {
-    name: "DRUMS · Hats & Shuffle",
+    name: "Hats",
     role: "hats",
     kind: "midi",
     color: ROLE_COLOR.hats,
@@ -114,14 +97,14 @@ export const TRACKS: TrackSpec[] = [
     todo: "drop a drum kit (F#1 closed, A#1 open, G#1 shaker, D#2 ride)",
   },
   {
-    name: "LOW · Bass",
+    name: "Bass",
     role: "bass",
     kind: "midi",
     color: ROLE_COLOR.bass,
     devices: ["Drift", "Saturator"],
   },
   {
-    name: "LOW · Acid",
+    name: "Acid",
     role: "acid",
     kind: "midi",
     color: ROLE_COLOR.acid,
@@ -130,7 +113,7 @@ export const TRACKS: TrackSpec[] = [
     todo: "swap in your Serum 2 acid patch if you like",
   },
   {
-    name: "MID · Warm Keys",
+    name: "Chords",
     role: "chords",
     kind: "midi",
     color: ROLE_COLOR.chords,
@@ -138,7 +121,7 @@ export const TRACKS: TrackSpec[] = [
     sends: [0.3, 0.08],
   },
   {
-    name: "MID · Sky Texture",
+    name: "Pad",
     role: "texture",
     kind: "midi",
     color: ROLE_COLOR.texture,
@@ -146,7 +129,7 @@ export const TRACKS: TrackSpec[] = [
     sends: [0.5, 0],
   },
   {
-    name: "HIGH · Motif",
+    name: "Lead",
     role: "motif",
     kind: "midi",
     color: ROLE_COLOR.motif,
@@ -155,7 +138,7 @@ export const TRACKS: TrackSpec[] = [
     pan: -0.1,
   },
   {
-    name: "HIGH · Air & Sparkle",
+    name: "Arp",
     role: "air",
     kind: "midi",
     color: ROLE_COLOR.air,
@@ -164,7 +147,7 @@ export const TRACKS: TrackSpec[] = [
     pan: 0.25,
   },
   {
-    name: "FX · Risers & Impacts",
+    name: "FX",
     role: "fx",
     kind: "midi",
     color: ROLE_COLOR.fx,
@@ -173,7 +156,7 @@ export const TRACKS: TrackSpec[] = [
     todo: "drop riser / impact / reverse samples into a Drum Rack or Simpler",
   },
   {
-    name: "VOX · Vocal Chops",
+    name: "Vocal Chops",
     role: "chops",
     kind: "midi",
     color: ROLE_COLOR.chops,
@@ -183,7 +166,7 @@ export const TRACKS: TrackSpec[] = [
     todo: "drop a vocal (acapella, voice memo, sample) into the Simpler and set it to Slice mode: slices play from C1 up",
   },
   {
-    name: "AUDIO · Field Recording",
+    name: "Field Recording",
     role: "field",
     kind: "audio",
     color: ROLE_COLOR.field,
@@ -192,7 +175,7 @@ export const TRACKS: TrackSpec[] = [
     todo: "drop a recording: park, fountain, your city walk",
   },
   {
-    name: "AUDIO · Voice Memo Chops",
+    name: "Vocal",
     role: "vocal",
     kind: "audio",
     color: ROLE_COLOR.vocal,

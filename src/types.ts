@@ -200,6 +200,8 @@ export type GeneratedSet = {
   clips: ClipSpec[];
   moves: Move[];
   automation: AutomationMove[];
+  /** Mix moves per section, shown on the cue sheet. */
+  mixNotes: { sectionIndex: number; text: string }[];
   cueMarkers: CueMarker[];
   jam: { sceneName: string; clips: JamClip[] };
   /** Roles in this run's band, e.g. no acid, no sparkle. */
@@ -227,10 +229,3 @@ export type TapelineParams = {
   bpm?: number;
   key?: { root?: number; mode?: string };
 };
-
-/** Guide lane names. */
-export const LANE_SECTIONS = "SECTIONS";
-export const LANE_MOVES = "MOVES";
-export const LANE_AUTOMATION = "AUTOMATION";
-export const LANE_AUTOMATION_2 = "AUTOMATION 2";
-export const LANE_MIX = "MIX NOTES";

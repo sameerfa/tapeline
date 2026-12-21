@@ -20,13 +20,13 @@ const CUE_MENU_TITLE = "Tapeline: Cue Sheet Only (no tracks)";
  * Writes the cue sheet next to the extension's storage and opens it in the
  * default browser, so it can sit beside Live (dialogs would block Live).
  */
-function saveAndOpenCueSheet(context: ExtensionContext<"1.0.0">, set: GeneratedSet): { path?: string; opened: boolean } {
+function saveAndOpenCueSheet(context: ExtensionContext<"1.0.0">, set: GeneratedSet, step: string | null): { path?: string; opened: boolean } {
   try {
     const base = context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir();
     const dir = join(base, "cue-sheets");
     mkdirSync(dir, { recursive: true });
     const path = join(dir, `${set.seed}.html`);
-    writeFileSync(path, buildCueSheetHtml(set), "utf8");
+    writeFileSync(path, buildCueSheetHtml(set, step ? [step] : []), "utf8");
     let opened = false;
     try {
       const [cmd, args] = process.platform === "win32"
@@ -78,7 +78,21 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function buildSummaryHtml(set: GeneratedSet, report: ApplyReport, cue: { path?: string; opened: boolean }): string {
+/**
+ * The SDK can read Live's scale but not set it (project or clip). When the
+ * track's key isn't what Live is set to, say exactly what to pick.
+ */
+function scaleStep(set: GeneratedSet, live: TapelineParams["liveScale"]): string | null {
+  const same = live
+    && ((live.root % 12) + 12) % 12 === set.key.root
+    && live.intervals.length === set.key.intervals.length
+    && live.intervals.every((iv, i) => iv === set.key.intervals[i]);
+  if (same) return null;
+  const turnOn = live ? "" : "turn on Scale Mode and ";
+  return `In Live, ${turnOn}set the scale to ${set.key.label} (Scale chooser, top left). Tapeline can't set it for you: the SDK can only read it. Then the piano roll highlights the right notes for editing.`;
+}
+
+function buildSummaryHtml(set: GeneratedSet, report: ApplyReport, cue: { path?: string; opened: boolean }, step: string | null): string {
   const s = set.summary;
   const rows = s.sections
     .map(
@@ -91,7 +105,7 @@ function buildSummaryHtml(set: GeneratedSet, report: ApplyReport, cue: { path?: 
   const returnsNote = report.returns < 2
     ? `<p class="warn">Your set has ${report.returns} return track(s). Tracks send to return A (reverb) and B (delay), like Live's default set: add those to hear the space.</p>`
     : "";
-  const bandNames = set.tracks.filter((t) => t.role !== "guide").map((t) => t.name.split("·").pop()?.trim() ?? t.name);
+  const bandNames = set.tracks.map((t) => t.name);
   const failed = report.failedDevices.length
     ? `<p class="warn">Live refused these devices (load them by hand): ${report.failedDevices.map(escapeHtml).join(", ")}</p>`
     : "";
@@ -141,14 +155,13 @@ document.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key==="Esc
 </div>
 <h2>Rules this one broke</h2>
 <p>${s.libertiesTaken.length ? s.libertiesTaken.map(escapeHtml).join(" · ") : "none, it played it straight this time"}</p>
+${step ? `<p class="warn"><b>Do this first:</b> ${escapeHtml(step)}</p>` : ""}
 <h2>How to read it</h2>
 <ul>
-<li><b>SECTIONS</b>: where you are and the feeling to aim for.</li>
-<li><b>MOVES</b>: what changes right now. Most of them are already in the notes.</li>
-<li><b>AUTOMATION / AUTOMATION 2</b>: what to draw, on which track and device.</li>
-<li><b>MIX NOTES</b>: mix moves for that section.</li>
+<li><b>The cue sheet</b> (opened in your browser) is the plan: sections, what changes where, and your jobs with checkboxes.</li>
+<li><b>Locators</b> mark the sections in the Arrangement.</li>
 <li><b>Session view</b>: the JAM scene loops 16 bars of everything. Jam first, then arrange.</li>
-<li>Track families share a colour: select DRUMS / LOW / MID / HIGH and press Cmd+G to group.</li>
+<li>Track families share a colour: select one family (drums, bass, harmony, top) and press Cmd+G to group.</li>
 <li>Space is shared: every track sends to return A (reverb) and B (delay). Auto Filter is only on tracks with a filter note.</li>
 </ul>
 <h2>Still yours to drop in</h2>
@@ -206,14 +219,15 @@ export function activate(activation: ActivationContext) {
         ...(Object.keys(key).length > 0 ? { key } : {}),
       });
       console.log(`[tapeline] seed ${set.seed}: ${set.summary.journeyName}, ${set.summary.keyLabel}, ${set.bpm} BPM`);
+      const step = scaleStep(set, liveScale);
       if (!buildTracks) {
         // Recall the plan for a track you already made: same seed, same picks.
-        saveAndOpenCueSheet(context, set);
+        saveAndOpenCueSheet(context, set, step);
         return;
       }
       const report = await applyToLive(context, set);
-      const cue = saveAndOpenCueSheet(context, set);
-      await context.ui.showModalDialog(dataUrl(buildSummaryHtml(set, report, cue)), 520, 640);
+      const cue = saveAndOpenCueSheet(context, set, step);
+      await context.ui.showModalDialog(dataUrl(buildSummaryHtml(set, report, cue, step)), 520, 640);
     })().catch((e: unknown) => console.error("[tapeline]", e));
   };
   context.commands.registerCommand(COMMAND_ID, () => run(true));

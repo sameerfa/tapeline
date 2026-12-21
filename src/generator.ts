@@ -3,11 +3,6 @@
 
 import {
   BEATS_PER_BAR,
-  LANE_AUTOMATION,
-  LANE_AUTOMATION_2,
-  LANE_MIX,
-  LANE_MOVES,
-  LANE_SECTIONS,
   type AutomationMove,
   type Band,
   type ClipSpec,
@@ -28,7 +23,7 @@ import { INSTRUMENT_POOLS, ROLE_BAND, TRACKS, trackFor } from "./templates.js";
 import { profileFor, type Mode } from "./modes.js";
 import { chooseLiberties, describeLiberties } from "./liberties.js";
 import { GOLDEN, chooseJourney, layoutJourney, type LaidOutSection } from "./arrangementRecipes.js";
-import { MUTING_MOVES, mixNote, packLanes, planAutomation, scheduleMoves } from "./moves.js";
+import { MUTING_MOVES, mixNote, planAutomation, scheduleMoves } from "./moves.js";
 import { FX_PAD, PART_GENERATORS, chooseStyle, type BorrowWindow, type PartContext, type Style } from "./parts.js";
 
 const pad2 = (n: number): string => String(n).padStart(2, "0");
@@ -319,7 +314,6 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   // --- Music ---------------------------------------------------------------
   laid.forEach((s, index) => {
     const ctx = contextFor(s, moves, partsRng.fork(`section-${index}`), borrowWindows.get(index));
-    const label = `${pad2(index + 1)} ${s.name.toUpperCase()}`;
     for (const role of MUSICAL_ROLES) {
       if (!s.roles.includes(role)) continue;
       const gen = PART_GENERATORS[role];
@@ -337,7 +331,8 @@ export function generateSet(params: TapelineParams): GeneratedSet {
       notes = clampToClip(applyMutes(notes, role, s.startBar, moves), s.lengthBars);
       if (notes.length === 0) continue;
       const track = trackFor(role);
-      clips.push({ trackName: track.name, startBar: s.startBar, lengthBars: s.lengthBars, name: label, color: track.color, notes });
+      // No clip names: the locators already say which section you're in.
+      clips.push({ trackName: track.name, startBar: s.startBar, lengthBars: s.lengthBars, name: "", color: track.color, notes });
     }
   });
 
@@ -360,59 +355,9 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     fxFreeAt = m.bar + lengthBars;
   }
 
-  // --- Guide lanes ----------------------------------------------------------
-  const guideColor = (lane: string): number => (tracks.find((t) => t.name === lane) as TrackSpec).color;
-
-  sections.forEach((s, i) => {
-    const start = i === 0 ? "START HERE -> read the 5 top lanes · " : "";
-    const star = s.id === "moment" ? " ★" : "";
-    clips.push({
-      trackName: LANE_SECTIONS,
-      startBar: s.startBar,
-      lengthBars: s.lengthBars,
-      name: `${start}${pad2(i + 1)} ${s.name.toUpperCase()}${star} · ${s.mood} · ${s.lengthBars} bars`,
-      color: guideColor(LANE_SECTIONS),
-      notes: [],
-    });
-    clips.push({
-      trackName: LANE_MIX,
-      startBar: s.startBar,
-      lengthBars: s.lengthBars,
-      name: mixNote(laid[i] as LaidOutSection),
-      color: guideColor(LANE_MIX),
-      notes: [],
-    });
-  });
-
-  // MOVES lane: one clip per start bar, running until the next move starts.
-  const moveBars = [...new Set(moves.map((m) => m.bar))].sort((a, b) => a - b);
-  moveBars.forEach((bar, i) => {
-    const here = moves.filter((m) => m.bar === bar);
-    const nextBar = moveBars[i + 1] ?? totalBars;
-    const lengthBars = Math.max(1, Math.min(nextBar, bar + Math.max(...here.map((m) => m.bars))) - bar);
-    clips.push({
-      trackName: LANE_MOVES,
-      startBar: bar,
-      lengthBars,
-      name: here.map((m) => `${m.label} (${m.influence})`).join(" + "),
-      color: guideColor(LANE_MOVES),
-      notes: [],
-    });
-  });
-
-  const lanes = [LANE_AUTOMATION, LANE_AUTOMATION_2];
-  const packed = packLanes(automation, lanes.length);
-  for (const { lane, item } of packed) {
-    clips.push({
-      trackName: lanes[lane] as string,
-      startBar: item.startBar,
-      lengthBars: item.lengthBars,
-      name: `${shortTrack(item.trackName)} › ${item.target}: ${item.shape}`,
-      color: guideColor(LANE_AUTOMATION),
-      notes: [],
-    });
-  }
-  const placedAutomation = packed.map((p) => p.item);
+  // The plan for the cue sheet: mix notes per section, all automation jobs.
+  const mixNotes = laid.map((s, sectionIndex) => ({ sectionIndex, text: mixNote(s).replace(/^MIX · /, "") }));
+  const placedAutomation = automation;
 
   // Auto Filter only where an automation note actually needs one.
   tracks = tracks.map((t) =>
@@ -461,7 +406,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     const raw = gen({ ...jamCtx, rng: jamCtx.rng.fork(role) });
     const notes = clampToClip(humanize(raw, role, style, 0, 0, seed, humanRng.fork(`jam-${role}`)), 16);
     const track = trackFor(role);
-    jamClips.push({ trackName: track.name, lengthBars: 16, name: "JAM · 16 bar loop", color: track.color, notes });
+    jamClips.push({ trackName: track.name, lengthBars: 16, name: "", color: track.color, notes });
   }
 
   // --- Summary ------------------------------------------------------------
@@ -481,6 +426,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     clips,
     moves,
     automation: placedAutomation,
+    mixNotes,
     cueMarkers,
     jam: { sceneName: `JAM · ${key.label} · ${bpm} BPM`, clips: jamClips },
     progression,
