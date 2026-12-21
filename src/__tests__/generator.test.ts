@@ -1,199 +1,270 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateSet } from "../generator.js";
-import { GENRE_LIST, getTemplate } from "../templates.js";
-import {
-  type TapelineParams,
-  type PhraseLengthBars,
-  TRANSITION_TIMER_TRACK,
-  SCENE_NOTES_TRACK,
-} from "../types.js";
+import { TRACKS } from "../templates.js";
+import { GOLDEN } from "../arrangementRecipes.js";
+import { freshSeed } from "../seed.js";
+import { buildCueSheetHtml } from "../cueSheet.js";
+import { BEATS_PER_BAR, LANE_MOVES, type GeneratedSet, type Role } from "../types.js";
 
-function params(overrides: Partial<TapelineParams> = {}): TapelineParams {
-  return {
-    genreId: "5am33r",
-    durationSeconds: 240,
-    bpm: 128,
-    phraseLengthBars: 16,
-    energyCurve: "wave",
-    randomness: 35,
-    seed: "test-seed",
-    ...overrides,
-  };
-}
+const SEEDS = Array.from({ length: 40 }, (_, i) => `test-seed-${i}`);
+const sets = SEEDS.map((seed) => generateSet({ seed }));
+const roleOf = new Map(TRACKS.map((t) => [t.name, t.role]));
+const TONAL: Role[] = ["bass", "acid", "chords", "texture", "motif", "air"];
 
-const PHRASES: PhraseLengthBars[] = [8, 16, 32];
-const DURATIONS_SECONDS = [220, 240, 300, 420];
+const clipsFor = (set: GeneratedSet, role: Role) => set.clips.filter((c) => roleOf.get(c.trackName) === role);
+const absNotes = (set: GeneratedSet, role: Role) =>
+  clipsFor(set, role).flatMap((c) =>
+    c.notes.map((n) => ({ ...n, abs: c.startBar * BEATS_PER_BAR + n.startTime })),
+  );
 
-describe("deterministic seeded generation", () => {
-  it("produces identical output for the same params + seed", () => {
-    const a = generateSet(params());
-    const b = generateSet(params());
-    expect(b).toEqual(a);
+describe("variety and recall", () => {
+  it("same seed gives the exact same track", () => {
+    expect(generateSet({ seed: "golden-fountain-4821" })).toEqual(generateSet({ seed: "golden-fountain-4821" }));
   });
 
-  it("is deterministic even without an explicit seed (derived from params)", () => {
-    const base = params();
-    delete (base as { seed?: string }).seed;
-    expect(generateSet(base)).toEqual(generateSet(base));
-  });
-
-  it("randomizes blank duration as non-integer seconds within the generated range", () => {
-    const base = params({ seed: "blank-duration" });
-    delete (base as { durationSeconds?: number }).durationSeconds;
-    const set = generateSet(base);
-    expect(set.summary.durationSeconds).toBeGreaterThan(60);
-    expect(set.summary.durationSeconds).toBeLessThanOrEqual(300);
-    expect(Number.isInteger(set.summary.durationSeconds)).toBe(false);
-  });
-
-  it("changes output when the seed changes", () => {
-    const a = generateSet(params({ seed: "alpha" }));
-    const b = generateSet(params({ seed: "beta" }));
-    // Different seeds should differ somewhere (names, lengths, or density).
-    expect(JSON.stringify(b)).not.toEqual(JSON.stringify(a));
-  });
-
-  it("different seeds can choose different recipes or rosters", () => {
-    const variants = new Set(
-      ["alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta"].map((seed) => {
-        const set = generateSet(params({ seed, randomness: 100 }));
-        return `${set.summary.recipeName}|${set.summary.activeTrackRoster.join(",")}`;
-      }),
+  it("different seeds give genuinely different tracks", () => {
+    const fingerprints = new Set(
+      sets.map((s) => JSON.stringify([s.key.label, s.bpm, s.journeyId, s.progression, clipsFor(s, "motif")[0]?.notes.slice(0, 6).map((n) => n.pitch)])),
     );
-    expect(variants.size).toBeGreaterThan(1);
+    expect(fingerprints.size).toBeGreaterThanOrEqual(36);
+    expect(new Set(sets.map((s) => s.journeyId)).size).toBeGreaterThanOrEqual(4);
+    // The groove recipe itself must vary, not just the key.
+    expect(new Set(sets.map((s) => s.styleLabel)).size).toBeGreaterThanOrEqual(35);
+    expect(new Set(sets.map((s) => s.sections.map((x) => x.name).join("|"))).size).toBeGreaterThanOrEqual(35);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("fresh seeds differ run to run even if Math.random repeats (the 'same stuff' bug)", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const seeds = new Set(Array.from({ length: 50 }, () => freshSeed()));
+    expect(seeds.size).toBe(50);
+  });
+
+  it("uses the key, scale and BPM typed into the dialog", () => {
+    const set = generateSet({ seed: "x", bpm: 140, key: { root: 9, mode: "Phrygian" } });
+    expect(set.bpm).toBe(140);
+    expect(set.key.label).toBe("A Phrygian");
+    const live = { root: 2, intervals: [0, 2, 3, 5, 7, 9, 10], name: "Dorian" };
+    // Root picked, scale on Auto: Live's scale fills the gap.
+    expect(generateSet({ seed: "x", liveScale: live, key: { root: 4 } }).key.label).toBe("E Dorian");
   });
 });
 
-describe("all generated sections align to the phrase length", () => {
-  for (const genre of GENRE_LIST) {
-    for (const phrase of PHRASES) {
-      it(`${genre.name} @ ${phrase}-bar phrases`, () => {
-        const set = generateSet(
-          params({ genreId: genre.id, bpm: genre.defaultBpm, phraseLengthBars: phrase }),
-        );
-        for (const s of set.sections) {
-          expect(s.startBar % phrase).toBe(0);
-          expect(s.lengthBars % phrase).toBe(0);
-          expect(s.lengthBars).toBeGreaterThan(0);
-        }
-        for (const clip of set.clips) {
-          expect(clip.startBar % phrase).toBe(0);
-          expect(clip.lengthBars % phrase).toBe(0);
-        }
-        // Total equals the sum of section lengths and is phrase-aligned.
-        const sum = set.sections.reduce((n, s) => n + s.lengthBars, 0);
-        expect(set.totalBars).toBe(sum);
-        expect(set.totalBars % phrase).toBe(0);
-      });
-    }
-  }
-});
-
-describe("BPM stays within the genre range", () => {
-  for (const genre of GENRE_LIST) {
-    const [min, max] = genre.bpmRange;
-    it(`${genre.name}: clamps below the range`, () => {
-      const set = generateSet(params({ genreId: genre.id, bpm: min - 50 }));
-      expect(set.bpm).toBe(min);
-    });
-    it(`${genre.name}: clamps above the range`, () => {
-      const set = generateSet(params({ genreId: genre.id, bpm: max + 50 }));
-      expect(set.bpm).toBe(max);
-    });
-    it(`${genre.name}: passes through an in-range value`, () => {
-      const set = generateSet(params({ genreId: genre.id, bpm: genre.defaultBpm }));
-      expect(set.bpm).toBeGreaterThanOrEqual(min);
-      expect(set.bpm).toBeLessThanOrEqual(max);
-    });
-  }
-});
-
-describe("transition timer events never exceed their section length", () => {
-  for (const genre of GENRE_LIST) {
-    for (const phrase of PHRASES) {
-      for (const durationSeconds of DURATIONS_SECONDS) {
-        it(`${genre.name} @ ${phrase} bars / ${durationSeconds} sec`, () => {
-          const set = generateSet(
-            params({
-              genreId: genre.id,
-              bpm: genre.defaultBpm,
-              phraseLengthBars: phrase,
-              durationSeconds,
-              randomness: 80,
-            }),
-          );
-          for (const event of set.timerEvents) {
-            const section = set.sections[event.sectionIndex];
-            expect(section).toBeDefined();
-            const within = event.bar - (section as { startBar: number }).startBar;
-            expect(within).toBeGreaterThanOrEqual(0);
-            expect(within).toBeLessThan((section as { lengthBars: number }).lengthBars);
-          }
-        });
+describe("Live safety", () => {
+  it.each(SEEDS.map((seed, i) => [seed, i] as const))("%s: no overlapping clips on any track", (_seed, i) => {
+    const set = sets[i] as GeneratedSet;
+    for (const track of set.tracks) {
+      const clips = set.clips.filter((c) => c.trackName === track.name).sort((a, b) => a.startBar - b.startBar);
+      for (let k = 1; k < clips.length; k++) {
+        const prev = clips[k - 1]!;
+        expect(clips[k]!.startBar, `${track.name} @ ${clips[k]!.startBar}`).toBeGreaterThanOrEqual(prev.startBar + prev.lengthBars);
       }
     }
-  }
+  });
+
+  it("every note is valid MIDI and sits inside its clip", () => {
+    const bad: string[] = [];
+    for (const set of sets) {
+      for (const c of [...set.clips, ...set.jam.clips.map((j) => ({ ...j, startBar: 0 }))]) {
+        const end = c.lengthBars * BEATS_PER_BAR;
+        for (const n of c.notes) {
+          const ok =
+            n.pitch >= 0 && n.pitch <= 127 &&
+            n.velocity >= 1 && n.velocity <= 127 &&
+            n.startTime >= 0 && n.duration > 0 &&
+            n.startTime + n.duration <= end + 1e-9 &&
+            (n.probability === undefined || (n.probability > 0 && n.probability <= 1));
+          if (!ok) bad.push(`${set.seed} ${c.trackName} ${JSON.stringify(n)}`);
+        }
+      }
+    }
+    expect(bad.slice(0, 5)).toEqual([]);
+  });
+
+  it("clips only land on this run's MIDI tracks, and automation points at them", () => {
+    for (const set of sets) {
+      const names = new Set(set.tracks.map((t) => t.name));
+      for (const c of set.clips) expect(set.tracks.find((t) => t.name === c.trackName)?.kind).toBe("midi");
+      for (const a of set.automation) expect(names.has(a.trackName), `${set.seed} ${a.trackName}`).toBe(true);
+    }
+  });
+
+  it("Auto Filter is only loaded where an automation note uses it, and no track carries its own reverb", () => {
+    for (const set of sets) {
+      for (const t of set.tracks) {
+        const needs = set.automation.some((a) => a.trackName === t.name && a.target.includes("Auto Filter"));
+        expect(t.devices.includes("Auto Filter"), `${set.seed} ${t.name}`).toBe(needs);
+        expect(t.devices.some((d) => /Reverb|Echo|Delay/.test(d))).toBe(false);
+      }
+    }
+  });
 });
 
-describe("intelligent arrangement metadata and invariants", () => {
-  it("reports the recipe, selected roster, and surprise list", () => {
-    const set = generateSet(params({ randomness: 100, seed: "metadata" }));
-    expect(set.summary.recipeName).toBeTruthy();
-    expect(set.summary.activeTrackRoster).toContain(TRANSITION_TIMER_TRACK);
-    expect(set.summary.activeTrackRoster).toContain(SCENE_NOTES_TRACK);
-    expect(set.summary.surpriseEvents).toEqual(
-      set.surpriseEvents.map((event) => `${event.name} @ bar ${event.bar + 1}`),
-    );
-  });
-
-  it("only creates clips on selected roster tracks", () => {
-    const set = generateSet(params({ randomness: 100, seed: "roster" }));
-    const roster = new Set(set.tracks.map((track) => track.name));
-    for (const clip of set.clips) {
-      expect(roster.has(clip.trackName)).toBe(true);
+describe("cue sheet", () => {
+  it("lists every automation job and every section, with a checkbox per job", () => {
+    for (const set of sets.slice(0, 15)) {
+      const html = buildCueSheetHtml(set);
+      const esc = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      for (const a of set.automation) expect(html, `${set.seed} ${a.target}`).toContain(esc(a.shape));
+      for (const sec of set.sections) expect(html).toContain(esc(sec.name));
+      const boxes = (html.match(/type="checkbox"/g) ?? []).length;
+      expect(boxes).toBeGreaterThanOrEqual(set.automation.length);
     }
-  });
-
-  it("keeps surprise events inside their sections", () => {
-    const set = generateSet(params({ randomness: 100, seed: "surprises" }));
-    for (const event of set.surpriseEvents) {
-      const section = set.sections[event.sectionIndex];
-      expect(section).toBeDefined();
-      const s = section as { startBar: number; lengthBars: number };
-      expect(event.bar).toBeGreaterThanOrEqual(s.startBar);
-      expect(event.bar).toBeLessThan(s.startBar + s.lengthBars);
-    }
-  });
-
-  it("does not round arrangement length above the requested seconds", () => {
-    const set = generateSet(params({ durationSeconds: 241.7, seed: "duration-floor" }));
-    const actualSeconds = (set.totalBars * 4 * 60) / set.bpm;
-    expect(actualSeconds).toBeLessThanOrEqual(set.summary.durationSeconds);
   });
 });
 
-describe("5am33r Mode keeps bass out of the opening section", () => {
-  const roleByTrack = new Map(getTemplate("5am33r").tracks.map((t) => [t.name, t.role]));
+describe("Calm vs Banger", () => {
+  const calm = Array.from({ length: 60 }, (_, i) => generateSet({ seed: `mode-${i}`, mode: "calm" }));
+  const banger = Array.from({ length: 60 }, (_, i) => generateSet({ seed: `mode-${i}`, mode: "banger" }));
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  const kickShare = (set: GeneratedSet) =>
+    new Set(absNotes(set, "kick").map((n) => Math.floor(n.abs / BEATS_PER_BAR))).size / set.totalBars;
 
-  for (const phrase of PHRASES) {
-    for (const randomness of [0, 35, 100]) {
-      it(`@ ${phrase}-bar phrases, randomness ${randomness}`, () => {
-        const set = generateSet(
-          params({ genreId: "5am33r", phraseLengthBars: phrase, randomness }),
-        );
-        const first = set.sections[0];
-        expect(first).toBeDefined();
-        const firstSection = first as { activeRoles: string[]; lengthBars: number };
+  it("the dialog's mode wins over the seed", () => {
+    expect(calm.every((s) => s.mode === "calm")).toBe(true);
+    expect(banger.every((s) => s.mode === "banger")).toBe(true);
+  });
 
-        // Reported active roles must not include bass.
-        expect(firstSection.activeRoles).not.toContain("bass");
+  it("bangers are faster, kick harder and are full of vocal chops; calm tracks breathe", () => {
+    expect(avg(banger.map((s) => s.bpm))).toBeGreaterThan(avg(calm.map((s) => s.bpm)) + 8);
+    expect(avg(banger.map(kickShare))).toBeGreaterThan(avg(calm.map(kickShare)) + 0.15);
+    expect(avg(banger.map(kickShare))).toBeGreaterThan(0.6); // the kick carries a banger
+    expect(banger.filter((s) => s.band.includes("chops")).length / banger.length).toBeGreaterThan(0.85);
+    const chopLength = (sets: GeneratedSet[]) => avg(sets.flatMap((s) => absNotes(s, "chops").map((n) => n.duration)));
+    expect(chopLength(calm)).toBeGreaterThan(2); // held vocal pads
+    expect(chopLength(banger)).toBeLessThan(1); // short rhythmic chops
+  });
+});
 
-        // No bass-role clip may sit inside the opening section.
-        const bassClipsInOpening = set.clips.filter(
-          (c) => roleByTrack.get(c.trackName) === "bass" && c.startBar < firstSection.lengthBars,
-        );
-        expect(bassClipsInOpening).toHaveLength(0);
-      });
+describe("tendencies, not rules", () => {
+  const many = Array.from({ length: 300 }, (_, i) => generateSet({ seed: `wide-${i}` }));
+
+  it("every convention gets broken by some tracks", () => {
+    const firstSectionHasBass = (s: GeneratedSet) => s.sections[0]!.roles.includes("bass");
+    const broken = {
+      "bass from the start": many.some(firstSectionHasBass),
+      "no kick at all": many.some((s) => !s.band.includes("kick")),
+      "no hook": many.some((s) => !s.band.includes("motif")),
+      "no silence before the drop": many.some((s) => !s.moves.some((m) => m.kind === "silence-gap")),
+      "no borrowed chord": many.some((s) => s.summary.borrowedChords.length === 0),
+      "two borrowed chords": many.some((s) => s.summary.borrowedChords.length === 2),
+      "no intro": many.some((s) => s.sections[0]!.phase !== "intro"),
+      "no outro": many.some((s) => s.sections[s.sections.length - 1]!.phase !== "outro"),
+      "climax far from the golden ratio": many.some((s) => Math.abs(s.summary.momentRatio - GOLDEN) > 0.1),
+      "tempo outside 118-132": many.some((s) => s.bpm < 118 || s.bpm > 132),
+      "plain major or phrygian": many.some((s) => /Major|Phrygian/.test(s.key.modeName)),
+    };
+    expect(Object.entries(broken).filter(([, seen]) => !seen).map(([name]) => name)).toEqual([]);
+    // ...while the usual habits still show up most of the time.
+    expect(many.filter((s) => s.band.includes("kick")).length / many.length).toBeGreaterThan(0.75);
+    expect(many.filter((s) => !firstSectionHasBass(s)).length / many.length).toBeGreaterThan(0.6);
+  });
+
+  it("when the bass is meant to arrive late, it does", () => {
+    for (const set of many.filter((s) => s.liberties.bassEntry === "late").slice(0, 40)) {
+      const ground = set.sections.find((s) => s.id === "ground")!;
+      const first = Math.min(...absNotes(set, "bass").map((n) => n.abs));
+      expect(first).toBeGreaterThanOrEqual(ground.startBar * BEATS_PER_BAR - 0.1);
     }
-  }
+  });
+
+  it("nothing sits still longer than the run's own pace allows", () => {
+    for (const set of sets) {
+      const starts = [...new Set(set.moves.map((m) => m.bar))].sort((a, b) => a - b);
+      const gaps = [starts[0]!, ...starts.slice(1).map((b, i) => b - starts[i]!), set.totalBars - starts[starts.length - 1]!];
+      // Odd section lengths and a settling groove can stretch one gap a bit.
+      expect(Math.max(...gaps), set.seed).toBeLessThanOrEqual(Math.max(16, 2 * set.liberties.moveEvery + 4));
+    }
+  });
+
+  it("when a run goes for silence before the drop, it is really silent", () => {
+    for (const set of sets.filter((s) => s.liberties.silenceBeforeDrop)) {
+      const moment = set.sections.find((s) => s.id === "moment")!;
+      const gapStart = moment.startBar * BEATS_PER_BAR - 1;
+      const gapEnd = moment.startBar * BEATS_PER_BAR;
+      for (const c of set.clips) {
+        const role = roleOf.get(c.trackName);
+        if (role === "guide" || role === "fx") continue;
+        for (const n of c.notes) {
+          const a = c.startBar * BEATS_PER_BAR + n.startTime;
+          expect(a < gapEnd && a + n.duration > gapStart + 1e-6, `${set.seed} ${c.trackName}`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it("when a run loops back, the ending leads into bar 1", () => {
+    for (const set of many.filter((s) => s.liberties.loopBackEnding).slice(0, 60)) {
+      const outro = set.sections[set.sections.length - 1]!;
+      if (outro.phase !== "outro") continue;
+      const tex = clipsFor(set, "texture").find((c) => c.startBar === outro.startBar);
+      if (!tex) continue;
+      const lastBlock = (outro.lengthBars - 4) * BEATS_PER_BAR;
+      const drone = Math.min(...tex.notes.filter((n) => n.startTime >= lastBlock).map((n) => n.pitch));
+      const lastDegree = set.progression[set.progression.length - 1]!;
+      expect(drone % 12).toBe((set.key.root + set.key.intervals[lastDegree]!) % 12);
+    }
+  });
+
+  it("stays in the scale except inside the borrowed-chord windows", () => {
+    const lydianF = { root: 5, intervals: [0, 2, 4, 6, 7, 9, 11], name: "Lydian" };
+    for (const seed of SEEDS.slice(0, 20)) {
+      const set = generateSet({ seed, liveScale: lydianF });
+      expect(set.key.label).toBe("F Lydian");
+      const allowed = new Set(lydianF.intervals.map((i) => (i + 5) % 12));
+      // Humanising can nudge a note a few ms ahead of the bar line.
+      const inBorrow = (abs: number): boolean =>
+        set.summary.borrowedChords.some((b) => abs >= b.bar * BEATS_PER_BAR - 0.1 && abs < (b.bar + 4) * BEATS_PER_BAR);
+      const foreign = new Set<number>();
+      for (const role of TONAL) {
+        for (const n of absNotes(set, role)) {
+          if (allowed.has(n.pitch % 12)) continue;
+          expect(inBorrow(n.abs), `${seed} ${role} ${n.pitch} @ ${n.abs}`).toBe(true);
+          foreign.add(n.pitch % 12);
+        }
+      }
+      expect(foreign.size).toBeLessThanOrEqual(set.summary.borrowedChords.length);
+    }
+  });
+
+  it("no two bars of hats or acid in a groove are copies (polymeter + feel)", () => {
+    for (const set of sets.slice(0, 10)) {
+      const groove = set.sections.find((s) => s.phase === "groove" && s.roles.includes("acid"));
+      if (!groove) continue;
+      for (const role of ["hats", "acid"] as Role[]) {
+        const clip = clipsFor(set, role).find((c) => c.startBar === groove.startBar);
+        if (!clip) continue;
+        const bar = (i: number) =>
+          JSON.stringify(clip.notes.filter((n) => Math.floor(n.startTime / 4) === i).map((n) => [n.pitch, (n.startTime % 4).toFixed(3), n.velocity]));
+        for (let i = 0; i + 1 < Math.min(8, groove.lengthBars); i++) {
+          if (bar(i) === "[]") continue; // a deliberate silent bar is not a copy
+          expect(bar(i), `${set.seed} ${role} bar ${i + 1}`).not.toBe(bar(i + 1));
+        }
+      }
+    }
+  });
+
+  it("the move lane is never empty, and FX events show up when FX is in the band", () => {
+    for (const set of sets) {
+      expect(set.clips.filter((c) => c.trackName === LANE_MOVES).length).toBeGreaterThan(5);
+      if (set.band.includes("fx")) expect(clipsFor(set, "fx").length).toBeGreaterThan(0);
+    }
+  });
+
+  it("the band changes per run", () => {
+    expect(new Set(sets.map((s) => [...s.band].sort().join(","))).size).toBeGreaterThanOrEqual(15);
+    for (const set of sets) expect(set.band.filter((r) => !["fx", "field", "vocal"].includes(r)).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("the JAM scene has a 16-bar loop for every musical part in the band", () => {
+    for (const set of sets) {
+      const musical = set.band.filter((r) => !["fx", "field", "vocal"].includes(r));
+      expect(set.jam.clips.length).toBe(musical.length);
+      for (const j of set.jam.clips) {
+        expect(j.lengthBars).toBe(16);
+        expect(j.notes.length).toBeGreaterThan(0);
+      }
+    }
+  });
 });

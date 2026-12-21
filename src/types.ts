@@ -1,220 +1,236 @@
-// Pure data model for Tapeline. Nothing in this file touches the Ableton
-// SDK, so it can be imported and unit-tested without Live.
+// Pure data model for Tapeline (5am33r edition). Nothing in this file touches
+// the Ableton SDK, so the whole engine can be unit-tested without Live.
 
-export type EnergyCurve = "slow-build" | "wave" | "drop-focused" | "ambient-drift";
+import { type Liberties } from "./liberties.js";
+import { type Mode } from "./modes.js";
 
-export type ArrangementRecipeId =
-  | "slow-burn"
-  | "two-peak-journey"
-  | "false-drop"
-  | "late-bass"
-  | "ambient-drift"
-  | "club-tool"
-  | "breakdown-heavy";
+/** Beats per bar. The SDK exposes no time-signature setter, so we assume 4/4. */
+export const BEATS_PER_BAR = 4;
 
-export type TrackBehavior =
-  | "anchor"
-  | "late-entry"
-  | "fills-only"
-  | "texture-bed"
-  | "drop-impact"
-  | "call-response"
-  | "transition-helper";
-
-export type SurpriseEventType =
-  | "false-drop"
-  | "sudden-mute"
-  | "texture-bridge"
-  | "bass-withheld"
-  | "hook-reprise";
-
-export type ArrangementRecipe = {
-  id: ArrangementRecipeId;
-  name: string;
-  description: string;
-  energyCurve: EnergyCurve;
-  densityCaps: {
-    intro: number;
-    middle: number;
-    peak: number;
-    breakdown: number;
-    outro: number;
-  };
-  requiredBehaviors: TrackBehavior[];
-  preferredRoles: TrackRole[];
-  bassEntryRatio: number;
-  surpriseTypes: SurpriseEventType[];
-  transitionWords: string[];
-  genreWeights?: Partial<Record<string, number>>;
-};
-
-export type TrackRole =
+/** Musical job of a track. Drives note generation, colour and mix notes. */
+export type Role =
+  | "kick"
   | "drums"
+  | "hats"
   | "bass"
+  | "acid"
   | "chords"
-  | "melody"
-  | "vocal"
-  | "fx"
   | "texture"
-  | "guide"
-  | "timer";
+  | "motif"
+  | "air"
+  | "fx"
+  | "field"
+  | "vocal"
+  | "chops"
+  | "guide";
 
-// ---------------------------------------------------------------------------
-// Genre template model (as specified in the brief).
-// ---------------------------------------------------------------------------
+/** Rough frequency territory, used for the full-spectrum rule and mix notes. */
+export type Band = "low" | "mid" | "high";
 
-export type TrackTemplate = {
+/** Where a section sits on the emotional arc. */
+export type Phase = "intro" | "build" | "groove" | "breakdown" | "peak" | "outro";
+
+/** The artists Tapeline borrows techniques from (inspired by, never copied). */
+export type Influence =
+  | "Four Tet"
+  | "Floating Points"
+  | "Aphex Twin"
+  | "Paul Kalkbrenner"
+  | "Stockhausen"
+  | "Fred again.."
+  | "Skrillex"
+  | "5am33r";
+
+/** A MIDI note, timed in beats relative to the start of its clip. */
+export type Note = {
+  pitch: number;
+  startTime: number;
+  duration: number;
+  velocity: number;
+  /** 0..1 chance the note plays on each pass (Live note probability). */
+  probability?: number;
+  /** Random velocity spread Live applies on each pass. */
+  velocityDeviation?: number;
+};
+
+export type TrackSpec = {
   name: string;
-  role: TrackRole;
-  optional: boolean;
+  role: Role;
+  kind: "midi" | "audio";
+  color: number;
+  /** Built-in Live devices to load, in chain order. Failures are skipped. */
+  devices: string[];
+  /** -1 (left) .. 1 (right). */
+  pan?: number;
+  /** Send levels 0..1 to return A (reverb) and B (delay) of a default Live set. */
+  sends?: [number, number];
+  /** What the user still has to drop in (samples, kit). Shown in the summary. */
+  todo?: string;
 };
 
-export type SectionRule = {
-  name: string;
-  minBars: number;
-  maxBars: number;
-  /** Track roles that MAY appear in this section. */
-  allowedElements: TrackRole[];
-  /** Track roles that MUST appear in this section. */
-  requiredElements: TrackRole[];
-  mood?: string;
-  /**
-   * Structural position. Intro/outro are pinned to the ends and never
-   * reordered; middle sections may be reordered by the seeded RNG.
-   */
-  position?: "intro" | "middle" | "outro";
-};
-
-export type TransitionRule = {
-  /** How many bars before the end of a section this instruction fires. */
-  offsetFromEndBars: number;
-  instruction: string;
-  targetTrackRole?: TrackRole;
-};
-
-export type GenreTemplate = {
-  id: string;
-  name: string;
-  bpmRange: [number, number];
-  defaultBpm: number;
-  phraseLengthBars: number;
-  tracks: TrackTemplate[];
-  sections: SectionRule[];
-  transitionRules: TransitionRule[];
-  energyCurve: EnergyCurve;
-  /** Optional human-readable mood/intent shown in the summary report. */
-  mood?: string;
-};
-
-// ---------------------------------------------------------------------------
-// User-supplied parameters (collected from the dialog).
-// ---------------------------------------------------------------------------
-
-export type PhraseLengthBars = 8 | 16 | 32;
-
-export type TapelineParams = {
-  genreId: string;
-  /** Optional requested duration in seconds. If omitted, generation picks one. */
-  durationSeconds?: number;
-  bpm: number;
-  phraseLengthBars: PhraseLengthBars;
-  energyCurve: EnergyCurve;
-  /** 0-100. Controls how much the seeded RNG varies the output. */
-  randomness: number;
-  /** Optional seed string for deterministic generation. */
-  seed?: string;
-};
-
-// ---------------------------------------------------------------------------
-// Generated, pure output ("the plan") consumed by the Ableton adapter.
-// ---------------------------------------------------------------------------
-
-export type GeneratedTrack = {
-  name: string;
-  role: TrackRole;
-  behavior?: TrackBehavior;
-};
-
-export type GeneratedClip = {
+export type ClipSpec = {
   trackName: string;
   /** Bar offset from the start of the arrangement (0-based). */
   startBar: number;
   lengthBars: number;
   name: string;
-  /** Live clip color value (see abletonAdapter for encoding notes). */
   color: number;
+  notes: Note[];
 };
 
-export type TimerEvent = {
-  trackName: string;
-  /** Absolute bar position in the arrangement (0-based). */
+export type MoveKind =
+  | "kick-drop"
+  | "ratchet-fill"
+  | "halftime"
+  | "silence-gap"
+  | "hats-open"
+  | "perc-3-over-4"
+  | "chord-stabs"
+  | "motif-octave"
+  | "motif-answer"
+  | "bass-octave-bounce"
+  | "acid-mutate"
+  | "pointillism"
+  | "strip-to-motif"
+  | "texture-swap"
+  | "vocal-chop"
+  | "chop-stutter"
+  | "delay-throw"
+  | "reverse-swell"
+  | "riser"
+  | "impact"
+  | "tape-stop"
+  | "false-drop";
+
+/** Something that changes at a given bar. Moves also change the notes. */
+export type Move = {
+  kind: MoveKind;
+  /** Absolute bar (0-based). */
   bar: number;
-  instruction: string;
-  /** The section this event belongs to, for validation/reporting. */
+  bars: number;
+  label: string;
+  influence: Influence;
   sectionIndex: number;
 };
 
+/** A written automation instruction (the SDK cannot draw envelopes). */
+export type AutomationMove = {
+  /** Absolute bar (0-based). */
+  startBar: number;
+  lengthBars: number;
+  /** Which track to draw on. */
+  trackName: string;
+  /** Device + parameter in plain words, e.g. "Auto Filter cutoff". */
+  target: string;
+  /** Shape, e.g. "200 Hz -> 3 kHz, exponential". */
+  shape: string;
+  influence?: Influence;
+};
+
 export type CueMarker = {
-  /** Absolute bar position in the arrangement (0-based). */
+  /** Absolute bar (0-based). */
   bar: number;
   name: string;
+};
+
+export type KeyInfo = {
+  /** 0 (C) .. 11 (B). */
+  root: number;
+  /** Semitone offsets of a 7-note scale. */
+  intervals: number[];
+  modeName: string;
+  /** e.g. "D Dorian". */
+  label: string;
+  /** True when taken from Live's Scale Mode. */
+  fromLive: boolean;
 };
 
 export type GeneratedSection = {
   index: number;
+  id: string;
   name: string;
+  phase: Phase;
   startBar: number;
   lengthBars: number;
-  mood?: string;
-  /** Roles that actually received a guide clip in this section. */
-  activeRoles: TrackRole[];
-  recipePhase?: "intro" | "middle" | "peak" | "breakdown" | "outro";
+  mood: string;
+  intensity: number;
+  roles: Role[];
 };
 
-export type GeneratedSurpriseEvent = {
-  type: SurpriseEventType;
+export type JamClip = {
+  trackName: string;
+  lengthBars: number;
   name: string;
-  bar: number;
-  sectionIndex: number;
+  color: number;
+  notes: Note[];
 };
 
-export type SummaryReport = {
-  genreName: string;
-  recipeName: string;
-  bpm: number;
-  phraseLengthBars: number;
-  totalBars: number;
-  durationSeconds: number;
-  activeTrackRoster: string[];
-  surpriseEvents: string[];
-  energyCurve: EnergyCurve;
-  randomness: number;
+export type Summary = {
   seed: string;
-  trackCount: number;
-  sectionCount: number;
-  clipCount: number;
-  timerEventCount: number;
-  cueMarkerCount: number;
-  sections: { name: string; startBar: number; lengthBars: number }[];
+  modeName: string;
+  journeyName: string;
+  journeyDescription: string;
+  bpm: number;
+  keyLabel: string;
+  keyFromLive: boolean;
+  totalBars: number;
+  durationLabel: string;
+  momentBar: number;
+  momentRatio: number;
+  /** Chords from outside the scale, and where they land. */
+  borrowedChords: { label: string; bar: number }[];
+  /** Conventions this run chose to break, in plain words. */
+  libertiesTaken: string[];
+  movesCount: number;
+  automationCount: number;
+  influences: { influence: Influence; moves: number }[];
+  todos: { track: string; todo: string }[];
+  sections: { name: string; startBar: number; lengthBars: number; mood: string }[];
 };
 
 export type GeneratedSet = {
-  genreId: string;
+  seed: string;
+  mode: Mode;
   bpm: number;
-  phraseLengthBars: number;
+  key: KeyInfo;
+  journeyId: string;
   totalBars: number;
-  tracks: GeneratedTrack[];
+  tracks: TrackSpec[];
   sections: GeneratedSection[];
-  clips: GeneratedClip[];
-  timerEvents: TimerEvent[];
+  clips: ClipSpec[];
+  moves: Move[];
+  automation: AutomationMove[];
   cueMarkers: CueMarker[];
-  surpriseEvents: GeneratedSurpriseEvent[];
-  summary: SummaryReport;
+  jam: { sceneName: string; clips: JamClip[] };
+  /** Roles in this run's band, e.g. no acid, no sparkle. */
+  band: Role[];
+  /** Which conventions this run follows or breaks. */
+  liberties: Liberties;
+  /** Human-readable groove recipe, e.g. "2-step kick · walking bass · ...". */
+  styleLabel: string;
+  /** Instruments picked for this run, e.g. "Keys: Meld · Bass: Analog". */
+  palette: string;
+  /** Main 4-chord progression as scale degrees (0-based). */
+  progression: number[];
+  summary: Summary;
 };
 
-/** Fixed track names used for the two dedicated guide lanes. */
-export const TRANSITION_TIMER_TRACK = "TRANSITION TIMER";
-export const SCENE_NOTES_TRACK = "SCENE NOTES";
+/** What the extension passes into the pure generator. */
+export type TapelineParams = {
+  /** Fresh per run unless the user pastes one back in to recall a result. */
+  seed: string;
+  /** Live's current scale, when Scale Mode is on. */
+  liveScale?: { root: number; intervals: number[]; name: string };
+  /** Calm or Banger. Left out = the seed decides. */
+  mode?: Mode;
+  /** Typed into the dialog. Wins over Live's scale and the seed. */
+  bpm?: number;
+  key?: { root?: number; mode?: string };
+};
 
-/** Beats per bar. The SDK exposes no time-signature setter, so we assume 4/4. */
-export const BEATS_PER_BAR = 4;
+/** Guide lane names. */
+export const LANE_SECTIONS = "SECTIONS";
+export const LANE_MOVES = "MOVES";
+export const LANE_AUTOMATION = "AUTOMATION";
+export const LANE_AUTOMATION_2 = "AUTOMATION 2";
+export const LANE_MIX = "MIX NOTES";

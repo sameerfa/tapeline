@@ -1,522 +1,395 @@
+// 5am33r Mode: the only mode. Track roster and section blueprints.
+//
+// Mood: clear blue sky, parks, fountains, sunlight, a familiar city walk.
+// Hopeful but not cheesy. Beauty before impact. Bass arrives late.
+
 import {
-  type GenreTemplate,
-  type TrackTemplate,
-  type TransitionRule,
-  TRANSITION_TIMER_TRACK,
-  SCENE_NOTES_TRACK,
+  type Band,
+  type Phase,
+  type Role,
+  type TrackSpec,
+  LANE_AUTOMATION,
+  LANE_AUTOMATION_2,
+  LANE_MIX,
+  LANE_MOVES,
+  LANE_SECTIONS,
 } from "./types.js";
 
-// The two dedicated guide lanes that every genre includes.
-const TIMER_TRACK: TrackTemplate = {
-  name: TRANSITION_TIMER_TRACK,
-  role: "timer",
-  optional: false,
+// Tempo and band odds live per mode in modes.ts.
+
+/** Colour families double as visual groups (the SDK can't create group tracks). */
+export const ROLE_COLOR: Record<Role, number> = {
+  kick: 0xd93636,
+  drums: 0xe06666,
+  hats: 0xf09a9a,
+  bass: 0x6a4fc3,
+  acid: 0x9b7cf0,
+  chords: 0xf6b26b,
+  texture: 0x6fa8dc,
+  motif: 0xffd966,
+  air: 0xfff2a8,
+  fx: 0x45b5aa,
+  field: 0x7fbf6a,
+  vocal: 0xa8d98f,
+  chops: 0xff7eb6,
+  guide: 0xb7b7b7,
 };
-const NOTES_TRACK: TrackTemplate = {
-  name: SCENE_NOTES_TRACK,
+
+export const ROLE_BAND: Record<Role, Band> = {
+  kick: "low",
+  bass: "low",
+  drums: "mid",
+  acid: "mid",
+  chords: "mid",
+  texture: "mid",
+  vocal: "mid",
+  chops: "mid",
+  field: "mid",
+  fx: "mid",
+  hats: "high",
+  motif: "high",
+  air: "high",
+  guide: "mid",
+};
+
+const guide = (name: string, color = ROLE_COLOR.guide): TrackSpec => ({
+  name,
   role: "guide",
-  optional: false,
-};
+  kind: "midi",
+  color,
+  devices: [],
+});
 
-// Default transition cadence. `offsetFromEndBars` is measured back from the end
-// of each section. For a 16-bar section these resolve to bars 9, 13, 15 and 16
-// (1-based), matching the brief's example timer markers. The exact wording of
-// the "prepare transition" event is varied by the seeded RNG in the generator.
-const DEFAULT_TRANSITIONS: TransitionRule[] = [
-  { offsetFromEndBars: 8, instruction: "add small element", targetTrackRole: "texture" },
-  { offsetFromEndBars: 4, instruction: "prepare transition" },
-  { offsetFromEndBars: 2, instruction: "fill / FX / mute" },
-  { offsetFromEndBars: 1, instruction: "launch next scene" },
+// Drum notes follow the General MIDI layout most Live drum kits use:
+// C1 kick, C#1 rim, D1 snare, D#1 clap, F1/G1 toms, F#1 closed hat,
+// G#1 pedal hat (shaker-ish), A#1 open hat, D#2 ride.
+export const DRUM = {
+  kick: 36,
+  rim: 37,
+  snare: 38,
+  clap: 39,
+  tomLow: 41,
+  hatClosed: 42,
+  tomMid: 43,
+  shaker: 44,
+  hatOpen: 46,
+  ride: 51,
+} as const;
+
+/**
+ * Track order is the visual grouping: guide lanes on top, then DRUMS, LOW,
+ * MID, HIGH, FX and AUDIO. Select a family and press Cmd+G to group it.
+ */
+export const TRACKS: TrackSpec[] = [
+  guide(LANE_SECTIONS),
+  guide(LANE_MOVES, 0xff3b30),
+  guide(LANE_AUTOMATION, 0xff9f0a),
+  guide(LANE_AUTOMATION_2, 0xff9f0a),
+  guide(LANE_MIX, 0x8e8e93),
+  {
+    name: "DRUMS · Kick",
+    role: "kick",
+    kind: "midi",
+    color: ROLE_COLOR.kick,
+    devices: [],
+    todo: "drop a drum kit (C1 = kick)",
+  },
+  {
+    name: "DRUMS · Groove",
+    role: "drums",
+    kind: "midi",
+    color: ROLE_COLOR.drums,
+    devices: [],
+    sends: [0.12, 0],
+    todo: "drop a drum kit (C#1 rim, D1 snare, D#1 clap, F1/G1 toms)",
+  },
+  {
+    name: "DRUMS · Hats & Shuffle",
+    role: "hats",
+    kind: "midi",
+    color: ROLE_COLOR.hats,
+    devices: [],
+    pan: 0.15,
+    sends: [0.08, 0.05],
+    todo: "drop a drum kit (F#1 closed, A#1 open, G#1 shaker, D#2 ride)",
+  },
+  {
+    name: "LOW · Bass",
+    role: "bass",
+    kind: "midi",
+    color: ROLE_COLOR.bass,
+    devices: ["Drift", "Saturator"],
+  },
+  {
+    name: "LOW · Acid",
+    role: "acid",
+    kind: "midi",
+    color: ROLE_COLOR.acid,
+    devices: ["Drift"],
+    sends: [0.12, 0.2],
+    todo: "swap in your Serum 2 acid patch if you like",
+  },
+  {
+    name: "MID · Warm Keys",
+    role: "chords",
+    kind: "midi",
+    color: ROLE_COLOR.chords,
+    devices: ["Electric"],
+    sends: [0.3, 0.08],
+  },
+  {
+    name: "MID · Sky Texture",
+    role: "texture",
+    kind: "midi",
+    color: ROLE_COLOR.texture,
+    devices: ["Wavetable"],
+    sends: [0.5, 0],
+  },
+  {
+    name: "HIGH · Motif",
+    role: "motif",
+    kind: "midi",
+    color: ROLE_COLOR.motif,
+    devices: ["Operator"],
+    sends: [0.25, 0.25],
+    pan: -0.1,
+  },
+  {
+    name: "HIGH · Air & Sparkle",
+    role: "air",
+    kind: "midi",
+    color: ROLE_COLOR.air,
+    devices: ["Meld"],
+    sends: [0.45, 0.2],
+    pan: 0.25,
+  },
+  {
+    name: "FX · Risers & Impacts",
+    role: "fx",
+    kind: "midi",
+    color: ROLE_COLOR.fx,
+    devices: [],
+    sends: [0.35, 0.1],
+    todo: "drop riser / impact / reverse samples into a Drum Rack or Simpler",
+  },
+  {
+    name: "VOX · Vocal Chops",
+    role: "chops",
+    kind: "midi",
+    color: ROLE_COLOR.chops,
+    devices: ["Simpler"],
+    sends: [0.25, 0.25],
+    pan: 0.05,
+    todo: "drop a vocal (acapella, voice memo, sample) into the Simpler and set it to Slice mode: slices play from C1 up",
+  },
+  {
+    name: "AUDIO · Field Recording",
+    role: "field",
+    kind: "audio",
+    color: ROLE_COLOR.field,
+    devices: [],
+    sends: [0.4, 0],
+    todo: "drop a recording: park, fountain, your city walk",
+  },
+  {
+    name: "AUDIO · Voice Memo Chops",
+    role: "vocal",
+    kind: "audio",
+    color: ROLE_COLOR.vocal,
+    devices: [],
+    sends: [0.25, 0.3],
+    todo: "drop a voice memo or a vocal and chop it",
+  },
 ];
 
-// ---------------------------------------------------------------------------
-// 1. Ambient UKG
-// ---------------------------------------------------------------------------
-const AMBIENT_UKG: GenreTemplate = {
-  id: "ambient-ukg",
-  name: "Ambient UKG",
-  bpmRange: [124, 132],
-  defaultBpm: 128,
-  phraseLengthBars: 16,
-  energyCurve: "wave",
-  tracks: [
-    { name: "Texture / Field Recording", role: "texture", optional: false },
-    { name: "Kick / Low Pulse", role: "drums", optional: false },
-    { name: "UKG Breaks", role: "drums", optional: false },
-    { name: "Hats / Shuffle", role: "drums", optional: true },
-    { name: "Bass", role: "bass", optional: false },
-    { name: "Warm Chords", role: "chords", optional: false },
-    { name: "Vocal Chops", role: "vocal", optional: true },
-    { name: "FX / Wash", role: "fx", optional: true },
-    TIMER_TRACK,
-    NOTES_TRACK,
-  ],
-  sections: [
-    {
-      name: "Open Texture",
-      minBars: 16,
-      maxBars: 32,
-      allowedElements: ["texture"],
-      requiredElements: ["texture"],
-      position: "intro",
-    },
-    {
-      name: "Soft Pulse",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "drums"],
-      requiredElements: ["texture", "drums"],
-      position: "middle",
-    },
-    {
-      name: "Breaks Enter",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "drums", "fx"],
-      requiredElements: ["texture", "drums"],
-      position: "middle",
-    },
-    {
-      name: "Bass Arrival",
-      minBars: 16,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "bass", "chords"],
-      requiredElements: ["bass", "drums", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Emotional Motif",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "chords", "melody", "vocal"],
-      requiredElements: ["chords"],
-      position: "middle",
-    },
-    {
-      name: "Breakdown",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "chords", "fx"],
-      requiredElements: ["texture", "chords"],
-      position: "middle",
-    },
-    {
-      name: "UKG Return",
-      minBars: 32,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "bass", "chords", "vocal", "fx"],
-      requiredElements: ["drums", "bass", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Outro Walk Home",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "chords", "fx"],
-      requiredElements: ["texture"],
-      position: "outro",
-    },
-  ],
-  transitionRules: DEFAULT_TRANSITIONS,
-};
-
-// ---------------------------------------------------------------------------
-// 2. Deep House - slowly layer drums, bass, chords, hook, breakdown, return.
-// ---------------------------------------------------------------------------
-const DEEP_HOUSE: GenreTemplate = {
-  id: "deep-house",
-  name: "Deep House",
-  bpmRange: [118, 124],
-  defaultBpm: 122,
-  phraseLengthBars: 16,
-  energyCurve: "slow-build",
-  tracks: [
-    { name: "Atmosphere", role: "texture", optional: false },
-    { name: "Kick", role: "drums", optional: false },
-    { name: "Hats / Perc", role: "drums", optional: true },
-    { name: "Bass", role: "bass", optional: false },
-    { name: "Chords", role: "chords", optional: false },
-    { name: "Hook / Lead", role: "melody", optional: true },
-    { name: "Vocal", role: "vocal", optional: true },
-    { name: "FX", role: "fx", optional: true },
-    TIMER_TRACK,
-    NOTES_TRACK,
-  ],
-  sections: [
-    {
-      name: "Intro Atmosphere",
-      minBars: 16,
-      maxBars: 32,
-      allowedElements: ["texture", "fx"],
-      requiredElements: ["texture"],
-      position: "intro",
-    },
-    {
-      name: "Drums Layer In",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "drums"],
-      requiredElements: ["drums"],
-      position: "middle",
-    },
-    {
-      name: "Bass Groove",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "drums", "bass"],
-      requiredElements: ["drums", "bass"],
-      position: "middle",
-    },
-    {
-      name: "Chords Enter",
-      minBars: 16,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "bass", "chords"],
-      requiredElements: ["drums", "bass", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Hook",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["drums", "bass", "chords", "melody", "vocal"],
-      requiredElements: ["drums", "bass", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Breakdown",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "chords", "fx"],
-      requiredElements: ["texture", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Full Groove Return",
-      minBars: 32,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "bass", "chords", "melody", "vocal", "fx"],
-      requiredElements: ["drums", "bass", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Outro",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "drums", "fx"],
-      requiredElements: ["drums"],
-      position: "outro",
-    },
-  ],
-  transitionRules: DEFAULT_TRANSITIONS,
-};
-
-// ---------------------------------------------------------------------------
-// 3. Ambient House - longer texture-led sections, fewer hard drops.
-// ---------------------------------------------------------------------------
-const AMBIENT_HOUSE: GenreTemplate = {
-  id: "ambient-house",
-  name: "Ambient House",
-  bpmRange: [108, 124],
-  defaultBpm: 116,
-  phraseLengthBars: 16,
-  energyCurve: "ambient-drift",
-  tracks: [
-    { name: "Pad Texture", role: "texture", optional: false },
-    { name: "Field Recording", role: "texture", optional: true },
-    { name: "Soft Drums", role: "drums", optional: false },
-    { name: "Bass", role: "bass", optional: false },
-    { name: "Warm Chords", role: "chords", optional: false },
-    { name: "Melodic Motif", role: "melody", optional: true },
-    { name: "FX / Wash", role: "fx", optional: true },
-    TIMER_TRACK,
-    NOTES_TRACK,
-  ],
-  sections: [
-    {
-      name: "Deep Texture",
-      minBars: 32,
-      maxBars: 64,
-      allowedElements: ["texture"],
-      requiredElements: ["texture"],
-      position: "intro",
-    },
-    {
-      name: "Warm Chords Bloom",
-      minBars: 32,
-      maxBars: 32,
-      allowedElements: ["texture", "chords"],
-      requiredElements: ["texture", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Soft Drums",
-      minBars: 32,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "chords"],
-      requiredElements: ["texture", "drums"],
-      position: "middle",
-    },
-    {
-      name: "Bass Drift",
-      minBars: 32,
-      maxBars: 64,
-      allowedElements: ["texture", "drums", "bass", "chords"],
-      requiredElements: ["bass", "drums", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Melodic Float",
-      minBars: 32,
-      maxBars: 32,
-      allowedElements: ["texture", "chords", "melody"],
-      requiredElements: ["texture", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Ambient Breakdown",
-      minBars: 32,
-      maxBars: 32,
-      allowedElements: ["texture", "chords", "fx"],
-      requiredElements: ["texture", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Gentle Groove Return",
-      minBars: 32,
-      maxBars: 64,
-      allowedElements: ["texture", "drums", "bass", "chords", "melody", "fx"],
-      requiredElements: ["drums", "bass", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Dissolve",
-      minBars: 32,
-      maxBars: 32,
-      allowedElements: ["texture", "chords", "fx"],
-      requiredElements: ["texture"],
-      position: "outro",
-    },
-  ],
-  transitionRules: DEFAULT_TRANSITIONS,
-};
-
-// ---------------------------------------------------------------------------
-// 4. Breakbeat - more drum variation, shorter switch sections.
-// ---------------------------------------------------------------------------
-const BREAKBEAT: GenreTemplate = {
-  id: "breakbeat",
-  name: "Breakbeat",
-  bpmRange: [126, 140],
-  defaultBpm: 132,
-  phraseLengthBars: 16,
-  energyCurve: "drop-focused",
-  tracks: [
-    { name: "Atmosphere", role: "texture", optional: true },
-    { name: "Break 1", role: "drums", optional: false },
-    { name: "Break 2", role: "drums", optional: true },
-    { name: "Bass", role: "bass", optional: false },
-    { name: "Chords / Stab", role: "chords", optional: true },
-    { name: "Lead", role: "melody", optional: true },
-    { name: "Vocal", role: "vocal", optional: true },
-    { name: "FX", role: "fx", optional: true },
-    TIMER_TRACK,
-    NOTES_TRACK,
-  ],
-  sections: [
-    {
-      name: "Intro Build",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "fx"],
-      requiredElements: ["texture"],
-      position: "intro",
-    },
-    {
-      name: "Break Drop",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["drums", "bass", "fx"],
-      requiredElements: ["drums", "bass"],
-      position: "middle",
-    },
-    {
-      name: "Switch A",
-      minBars: 8,
-      maxBars: 16,
-      allowedElements: ["texture", "drums", "fx"],
-      requiredElements: ["drums"],
-      position: "middle",
-    },
-    {
-      name: "Bass Stab",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["drums", "bass", "chords"],
-      requiredElements: ["drums", "bass", "chords"],
-      position: "middle",
-    },
-    {
-      name: "Switch B",
-      minBars: 8,
-      maxBars: 16,
-      allowedElements: ["drums", "bass", "fx"],
-      requiredElements: ["drums"],
-      position: "middle",
-    },
-    {
-      name: "Breakdown",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "chords", "fx"],
-      requiredElements: ["chords"],
-      position: "middle",
-    },
-    {
-      name: "Double Time Return",
-      minBars: 16,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "bass", "chords", "melody", "vocal", "fx"],
-      requiredElements: ["drums", "bass"],
-      position: "middle",
-    },
-    {
-      name: "Outro Switch",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "drums", "fx"],
-      requiredElements: ["drums"],
-      position: "outro",
-    },
-  ],
-  transitionRules: DEFAULT_TRANSITIONS,
-};
-
-// ---------------------------------------------------------------------------
-// 5. 5am33r Mode - clear blue sky, parks, fountains, sunlight, a familiar city
-//    walk; hopeful but not cheesy. Bass arrives late; never overcrowd the open.
-// ---------------------------------------------------------------------------
-const FIVE_AM_33ER: GenreTemplate = {
-  id: "5am33r",
-  name: "5am33r Mode",
-  bpmRange: [118, 132],
-  defaultBpm: 128,
-  phraseLengthBars: 16,
-  energyCurve: "wave",
-  mood:
-    "clear blue sky, parks, fountains, sunlight, a familiar city walk, " +
-    "emotional escape, hopeful but not cheesy",
-  tracks: [
-    { name: "Sky Texture", role: "texture", optional: false },
-    { name: "Field Recording", role: "texture", optional: true },
-    { name: "Soft Drums", role: "drums", optional: false },
-    { name: "UKG / Break Lift", role: "drums", optional: true },
-    { name: "Warm Chords", role: "chords", optional: false },
-    { name: "Emotional Motif", role: "melody", optional: true },
-    { name: "Vocal", role: "vocal", optional: true },
-    { name: "Bass", role: "bass", optional: false },
-    { name: "FX / Wash", role: "fx", optional: true },
-    TIMER_TRACK,
-    NOTES_TRACK,
-  ],
-  sections: [
-    {
-      name: "Sky Texture",
-      minBars: 16,
-      maxBars: 32,
-      allowedElements: ["texture"],
-      requiredElements: ["texture"],
-      mood: "clear blue sky, do not overcrowd",
-      position: "intro",
-    },
-    {
-      name: "Soft Drums Enter",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "drums"],
-      requiredElements: ["texture", "drums"],
-      mood: "gentle motion, a walk begins",
-      position: "middle",
-    },
-    {
-      name: "Warm Chords",
-      minBars: 16,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "chords"],
-      requiredElements: ["texture", "chords"],
-      mood: "beauty before impact",
-      position: "middle",
-    },
-    {
-      name: "Bass Enters Late",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "drums", "chords", "bass"],
-      requiredElements: ["bass", "drums", "chords"],
-      mood: "the ground arrives",
-      position: "middle",
-    },
-    {
-      name: "Breakbeat / UKG Lift",
-      minBars: 16,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "bass", "chords", "melody", "vocal"],
-      requiredElements: ["drums", "bass", "chords"],
-      mood: "sunlight, hopeful lift",
-      position: "middle",
-    },
-    {
-      name: "Fountain Break",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "chords", "fx"],
-      requiredElements: ["texture", "chords"],
-      mood: "fountains, a held breath",
-      position: "middle",
-    },
-    {
-      name: "Danceable Return",
-      minBars: 32,
-      maxBars: 32,
-      allowedElements: ["texture", "drums", "bass", "chords", "melody", "vocal", "fx"],
-      requiredElements: ["drums", "bass", "chords"],
-      mood: "emotional escape, full but warm",
-      position: "middle",
-    },
-    {
-      name: "Walk Home Outro",
-      minBars: 16,
-      maxBars: 16,
-      allowedElements: ["texture", "chords", "fx"],
-      requiredElements: ["texture", "chords"],
-      mood: "familiar city walk home",
-      position: "outro",
-    },
-  ],
-  transitionRules: DEFAULT_TRANSITIONS,
-};
-
-export const GENRE_TEMPLATES: Record<string, GenreTemplate> = {
-  [AMBIENT_UKG.id]: AMBIENT_UKG,
-  [DEEP_HOUSE.id]: DEEP_HOUSE,
-  [AMBIENT_HOUSE.id]: AMBIENT_HOUSE,
-  [BREAKBEAT.id]: BREAKBEAT,
-  [FIVE_AM_33ER.id]: FIVE_AM_33ER,
-};
-
-/** Genre presets in display order, for the parameter dialog. */
-export const GENRE_LIST: GenreTemplate[] = [
-  AMBIENT_UKG,
-  DEEP_HOUSE,
-  AMBIENT_HOUSE,
-  BREAKBEAT,
-  FIVE_AM_33ER,
-];
-
-export function getTemplate(genreId: string): GenreTemplate {
-  const template = GENRE_TEMPLATES[genreId];
-  if (!template) {
-    throw new Error(`Unknown genre preset: "${genreId}"`);
-  }
-  return template;
+export function trackFor(role: Role): TrackSpec {
+  const t = TRACKS.find((track) => track.role === role);
+  if (!t) throw new Error(`No track for role ${role}`);
+  return t;
 }
+
+export type SectionBlueprint = {
+  id: string;
+  name: string;
+  phase: Phase;
+  /** Allowed lengths in bars (multiples of 4, odd phrase lengths on purpose). */
+  lengths: number[];
+  mood: string;
+  /** 0..1, drives velocity, density and how much moves stack up. */
+  intensity: number;
+  /** Roles that always play. */
+  roles: Role[];
+  /** Roles that may play, with their chance. */
+  maybe?: Partial<Record<Role, number>>;
+  /** Fraction of the section after which a role comes in (default 0). */
+  enters?: Partial<Record<Role, number>>;
+  /** Fraction of the section after which a role leaves (default: plays to the end). */
+  exits?: Partial<Record<Role, number>>;
+  /** Alternative names and moods, picked per run so no two tracks read the same. */
+  altNames?: string[];
+  altMoods?: string[];
+};
+
+/**
+ * Instruments rotate per run (first entry = the device loaded first on the
+ * track). Built-in Live devices only; the SDK can't load plug-ins.
+ */
+export const INSTRUMENT_POOLS: Partial<Record<Role, string[]>> = {
+  bass: ["Drift", "Operator", "Analog"],
+  acid: ["Drift", "Analog", "Wavetable"],
+  chords: ["Electric", "Meld", "Wavetable", "Analog", "Collision"],
+  texture: ["Wavetable", "Meld", "Drift", "Analog"],
+  motif: ["Operator", "Collision", "Tension", "Electric", "Meld"],
+  air: ["Meld", "Collision", "Operator", "Wavetable"],
+};
+
+export const BLUEPRINTS: Record<string, SectionBlueprint> = {
+  "first-light": {
+    id: "first-light",
+    name: "First Light",
+    phase: "intro",
+    lengths: [16],
+    mood: "first light over the park, nobody is awake yet",
+    intensity: 0.15,
+    roles: ["texture", "field", "motif"],
+    maybe: { air: 0.6 },
+    enters: { motif: 0.5 },
+    altNames: ["Blue Hour", "Before the City", "Morning Haze", "Empty Streets"],
+    altMoods: ["the city still asleep, birds before cars", "cold air, warm light coming", "the sky turns from grey to blue"],
+  },
+  "park-walk": {
+    id: "park-walk",
+    name: "Park Walk",
+    phase: "build",
+    lengths: [16, 20, 24, 32],
+    mood: "a familiar walk, sun on your face",
+    intensity: 0.3,
+    roles: ["texture", "hats", "drums", "field", "chords", "kick"],
+    maybe: { chops: 0.25, air: 0.5 },
+    enters: { chords: 0.5, kick: 0.5 },
+    altNames: ["Park Walk", "Side Streets", "Tram Window", "Canal Path"],
+    altMoods: ["a familiar walk, sun on your face", "watching the city wake up through glass", "footsteps finding a rhythm"],
+  },
+  fountains: {
+    id: "fountains",
+    name: "Fountains",
+    phase: "build",
+    lengths: [12, 16, 24],
+    mood: "fountains catching light, the hook shows its face",
+    intensity: 0.45,
+    roles: ["texture", "chords", "hats", "drums", "motif", "kick"],
+    maybe: { chops: 0.4, air: 0.7, vocal: 0.5 },
+    altNames: ["Fountains", "Pigeons Scatter", "Glass Facades", "Market Noise"],
+    altMoods: ["light bouncing off water, the hook shows its face", "everything glitters for a second", "people everywhere, you smile at a stranger"],
+  },
+  crossing: {
+    id: "crossing",
+    name: "Bridge Crossing",
+    phase: "build",
+    lengths: [12, 16],
+    mood: "the acid peeks in before the bass dares to",
+    intensity: 0.5,
+    roles: ["texture", "chords", "hats", "drums", "acid", "kick"],
+    maybe: { chops: 0.5, motif: 0.5, air: 0.5 },
+    enters: { acid: 0.25 },
+    altNames: ["Bridge Crossing", "Wind on the River", "Overpass"],
+    altMoods: ["the acid peeks in before the bass dares to", "a squelch in the distance, something is coming"],
+  },
+  ground: {
+    id: "ground",
+    name: "Ground Arrives",
+    phase: "groove",
+    lengths: [16],
+    mood: "the ground arrives, finally something to stand on",
+    intensity: 0.65,
+    roles: ["kick", "bass", "chords", "hats", "drums", "texture"],
+    maybe: { chops: 0.6, motif: 0.6, acid: 0.4 },
+    altNames: ["Ground Arrives", "Feet on Concrete", "The Floor"],
+    altMoods: ["the ground arrives, finally something to stand on", "the bass you have been waiting for"],
+  },
+  sunlight: {
+    id: "sunlight",
+    name: "Sunlight",
+    phase: "groove",
+    lengths: [24, 28, 32],
+    mood: "full sunlight, the acid and the hook talk to each other",
+    intensity: 0.8,
+    roles: ["kick", "bass", "acid", "chords", "hats", "drums", "motif"],
+    maybe: { chops: 0.85, air: 0.6, vocal: 0.7, texture: 0.5 },
+    altNames: ["Sunlight", "High Noon", "Rooftops", "Full Bloom"],
+    altMoods: ["full sunlight, the acid and the hook talk", "heat on the rooftops, bodies moving", "everything in colour"],
+  },
+  "held-breath": {
+    id: "held-breath",
+    name: "Held Breath",
+    phase: "breakdown",
+    lengths: [12, 16, 24],
+    mood: "held breath: same hook, new floor under it",
+    intensity: 0.35,
+    roles: ["texture", "chords", "motif", "air", "field"],
+    maybe: { chops: 0.5, hats: 0.4, vocal: 0.5 },
+    altNames: ["Held Breath", "Cloud Shadow", "Underpass", "Quiet Bench"],
+    altMoods: ["held breath: same hook, new floor under it", "a cloud passes, everything goes soft", "the echo under the bridge"],
+  },
+  "tape-dream": {
+    id: "tape-dream",
+    name: "Tape Dream",
+    phase: "breakdown",
+    lengths: [8, 12, 16],
+    mood: "a tape dream, the city melts for a moment",
+    intensity: 0.25,
+    roles: ["texture", "air", "motif", "field"],
+    altNames: ["Tape Dream", "Heat Haze", "Wobble", "Daydream"],
+    altMoods: ["a tape dream, the city melts for a moment", "the air shimmers and bends"],
+    maybe: { chops: 0.4 },
+  },
+  moment: {
+    id: "moment",
+    name: "The Moment",
+    phase: "peak",
+    lengths: [32],
+    mood: "the moment, everything you held back",
+    intensity: 1,
+    roles: ["kick", "bass", "acid", "chords", "hats", "drums", "motif", "air", "texture"],
+    maybe: { chops: 0.9, vocal: 0.8 },
+    altNames: ["The Moment", "Sunburst", "Arms Up", "Everything at Once"],
+    altMoods: ["the moment, everything you held back", "the reason you came out today"],
+  },
+  "second-wind": {
+    id: "second-wind",
+    name: "Second Wind",
+    phase: "peak",
+    lengths: [16, 20, 24],
+    mood: "second wind, one more time with feeling",
+    intensity: 0.9,
+    roles: ["kick", "bass", "acid", "chords", "hats", "drums", "motif"],
+    maybe: { chops: 0.9, air: 0.6, vocal: 0.6 },
+    altNames: ["Second Wind", "One More Time", "Encore"],
+    altMoods: ["second wind, one more time with feeling", "nobody wants to leave yet"],
+  },
+  afterglow: {
+    id: "afterglow",
+    name: "Afterglow",
+    phase: "groove",
+    lengths: [8, 12, 16],
+    mood: "afterglow, still dancing, the hook hums along",
+    intensity: 0.6,
+    roles: ["kick", "bass", "chords", "hats", "drums", "motif", "texture"],
+    maybe: { chops: 0.7, acid: 0.3, air: 0.5 },
+    altNames: ["Afterglow", "Golden Hour", "Still Dancing"],
+    altMoods: ["afterglow, still dancing, the hook hums along", "orange light, tired and happy"],
+  },
+  "walk-home": {
+    id: "walk-home",
+    name: "Walk Home",
+    phase: "outro",
+    lengths: [16, 20, 24, 32],
+    mood: "walking home, it was a good day",
+    intensity: 0.25,
+    roles: ["texture", "chords", "motif", "hats", "field", "kick", "bass"],
+    exits: { kick: 0.5, bass: 0.5 },
+    maybe: { chops: 0.3, air: 0.5 },
+    altNames: ["Walk Home", "Last Tram", "Streetlights On", "Long Way Round"],
+    altMoods: ["walking home, it was a good day", "streetlights flicker on, you hum the hook", "taking the long way so it lasts"],
+  },
+};

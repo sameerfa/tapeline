@@ -1,197 +1,242 @@
-# Tapeline
+# Tapeline · 5am33r
 
 Tapeline is an [Ableton Extension](https://ableton.github.io/extensions-sdk)
-that generates a **performance-template scaffold** for an electronic live set.
-It runs once, builds structure in your Live Set, and stops. It does **not**
-generate or process audio, and it does **not** monitor transport or playback.
+that writes a whole new 5am33r track into your Live Set in one click: tracks
+with instruments loaded, clips full of notes, a track that keeps moving, and
+written instructions for automation and mixing. Every run uses a fresh seed, so
+every run gives you a different track. Paste a seed back in to recall one.
 
-For a chosen genre it creates, in the **Arrangement view**:
+It's built for one person (5am33r) and one mode. The dialog has four optional
+fields: **Key**, **Scale**, **BPM** and **Seed**. Anything left on Auto is
+taken from Live's Scale Mode if it's on, otherwise from the seed.
 
-- One MIDI track per template role (drums, bass, chords, texture, etc.), plus a
-  dedicated **TRANSITION TIMER** lane and a **SCENE NOTES** lane.
-- Phrase-aligned **sections** laid out on the timeline, each with empty, named,
-  color-coded guide clips like `01 SKY TEXTURE - 16 bars`.
-- A seeded **arrangement recipe** such as Slow Burn, False Drop, Late Bass
-  Arrival, Club Tool, or Breakdown Heavy, which shapes the density curve, track
-  roster, and surprise cues for that run.
-- Short **timer clips** on the TRANSITION TIMER lane such as
-  `BAR 09: add small element`, `BAR 13: prepare transition (filter)`,
-  `BAR 16: launch next scene`.
-- **Cue-point locators** at every section boundary and transition marker.
-- A **summary report** dialog after generation.
+## Two modes
 
-## Genre presets
+Pick one in the dialog, or leave it on "Surprise me" and the seed decides.
 
-- Ambient UKG (128 BPM, 124-132)
-- Deep House (122 BPM, 118-124)
-- Ambient House (116 BPM, 108-124)
-- Breakbeat (132 BPM, 126-140)
-- 5am33r Mode (128 BPM, 118-132) - clear blue sky, parks, fountains, a familiar
-  city walk; bass arrives late, beauty before impact.
+- **Calm**: space, warmth, a slow walk.
+  - 96-124 BPM, mostly slow-burn and tape-dream journeys.
+  - Broken, half-time or 2-step kicks, usually no kick under the builds.
+  - Walking or syncopated bass, held and broken chords.
+  - Fewer drops and a slower pace (changes every 8-16 bars).
+  - Vocal chops become long held vocal pads.
+- **Banger**: in your face, hips first.
+  - 122-140 BPM, mostly false-drop and two-peak journeys.
+  - Four on the floor, rolling/offbeat bass, chord stabs, heavier swing.
+  - 16th shakers inside the grooves, changes every 4-8 bars, silence before
+    nearly every drop, and the bass often in early.
+  - **Rhythmic vocal chops** through every groove and peak, with stutters
+    into the next bar.
 
-Parameters (collected in a dialog before running): genre, optional duration in
-seconds (blank randomizes a non-integer value over 60 seconds and no more than
-300), BPM (defaulted per genre, clamped to its range), phrase length (8/16/32
-bars), energy curve, randomness (0-100), and an optional seed.
+**Vocal Chops track** (`VOX · Vocal Chops`): a Simpler loaded per run. Drop any
+vocal in (an acapella, a voice memo, a sample) and switch Simpler to Slice
+mode. The notes trigger slices from C1 upward. Tapeline writes a 2-3 slice
+"word" on a syncopated rhythm with an answer bar, the Fred again../house chop
+logic.
 
-Generation is **deterministic**: the same parameters and seed always produce the
-same template. When duration is left blank, the seeded generator also chooses an
-exact seconds value. Randomness varies the arrangement recipe, selected track
-roster, section lengths, optional elements, compatible middle-section order,
-transition wording, surprise events, and guide-clip density. It never changes BPM
-(outside range), phrase boundaries, required guide lanes, or transition-safety
-timing.
+## Why it shouldn't sound like stock music (v0.3)
 
-## Intelligent arrangements
+- **Grooves are built fresh each run.** The kick comes from 6 families (four
+  on the floor, 2-step, broken, skippy, half-time, rolling). Claps, ghosts,
+  hats and percussion are euclidean rhythms made from the seed. Bass has 5
+  styles and keys have 5. Instruments rotate across built-in Live synths.
+- **Layers loop at different lengths.** Acid is 11-16 steps, percussion 5-9
+  steps and the sparkle figure 3, 5 or 7 notes. They drift against each other
+  and the bar, so the mix never repeats exactly (polymeter, the Four Tet
+  trick).
+- **Feels played, not generated.**
+  - Every player (drums, keys, bass) has consistent habits: the same push,
+    drag and accents on each 16th, every bar. On top of that, only a few
+    milliseconds of slop.
+  - Dynamics follow the phrase: they settle after the "one", lean into the
+    last bars and land the next downbeat.
+  - Optional notes are written variations, decided by their spot in the
+    8-bar phrase, so a fill comes back where you'd expect it. Only quiet
+    ghost notes keep a little live chance.
+  - A new groove gets its first 8 bars to sit. Changes lean toward the end of
+    a phrase, and the outro hums the hook at half speed.
+- **Harmony that isn't library-safe.**
+  - Voicings are open clusters (1-5-9-10) or stacked fourths.
+  - Chords hit an 8th note before the bar.
+  - Calm sections sit over a tonic pedal.
+  - Usually one **borrowed chord** (one note from outside the scale), often
+    in the last 4 bars of the breakdown, with the hook quiet so it has the
+    room. Some tracks have none, some have two.
+- **A hook built to stick**: a repeated note, one big leap then a sigh back
+  down, a held tension note at the end of the call, and an answer that
+  repeats the start and then comes home.
+- **Odd phrase lengths.** Sections can be 12, 20 or 28 bars, and moves land
+  off the 4/8-bar grid too.
+- **The band varies per run.** Nothing is guaranteed. Kick, bass, sky
+  texture, hook and FX are in most tracks; groove, hats, acid (about 2 in 3),
+  keys, sparkle, field recording and voice memo are less certain. Only the
+  chosen parts get tracks. The bass is either a sub or a mid-range bassline.
+- **Shared space, no per-track reverbs.** Tracks send to the set's return A
+  (reverb) and B (delay), like Live's default set, with seeded send levels.
+  If your template has no returns, the summary tells you.
+- **The form varies.** Sections can be dropped or swapped, an acid "Bridge
+  Crossing" can appear, and section names and moods change per run.
+- **No rules, only tendencies** (`src/liberties.ts`). Every habit is a coin
+  the seed flips per run, so some tracks break it:
+  - late bass
+  - a kick under the builds
+  - four on the floor at the peak
+  - silence before the drop
+  - borrowed chords
+  - reharmonised breakdowns
+  - a loop-back ending
+  - a golden-ratio climax
+  - filling the spectrum
+  - having an intro or outro
+  - how often things change
+  The summary's "Rules this one broke" says which.
 
-Tapeline plans an arrangement before creating clips. The planner chooses a
-recipe, then uses that recipe to vary the track roster, density caps, bass-entry
-timing, and surprise events.
+## What you get per run
 
-Recipes include:
+- **A journey**: one of Late Bass Arrival, Slow Burn, False Drop, Two Peaks
+  or Tape Dream, laid out as sections like First Light -> Park Walk ->
+  Fountains -> Ground Arrives -> Sunlight -> Held Breath -> **The Moment** ->
+  Afterglow -> Walk Home. Lengths are picked so The Moment lands near a
+  target: half the time the golden ratio (about 62% in), otherwise anywhere
+  from 40% to 85%.
+- **A key and a tempo**: mostly Dorian, Aeolian, Lydian or Mixolydian,
+  sometimes Phrygian or plain major. Mostly 118-132 BPM, sometimes downtempo
+  (96-115), 140 or jungle speeds (150-170). Your dialog choices or Live's
+  Scale Mode win.
+- **Real notes** on every MIDI track:
+  - kick (four-on-the-floor or 2-step), groove (claps, rims, toms, ratchet
+    fills) and hats (swung 16ths, shakers, 3-over-4 patterns)
+  - a generative bass that usually arrives late ("Ground Arrives"), but
+    sometimes sneaks into the build or plays from bar 1
+  - an acid line that does call and response with the hook, and mutates
+  - warm keys with smooth voice-leading (stabs, pulses or held chords)
+  - a sky texture spanning low, mid and high
+  - **the hook**: one 2-bar call-and-answer motif per track that comes back
+    in every section. It's whispered in the intro, set over new chords in the
+    breakdown and doubled an octave up at the peak.
+  - air and sparkle: high arps, with scattered points of sound in the calm
+    parts
+- **Moves**: something changes every 4, 8 or 16 bars depending on the run (a
+  fresh groove gets to sit first). Most moves are written into the notes: kick drops,
+  ratchet fills, half-time bars, chord chops, octave jumps, acid mutations,
+  false drops, a beat of total silence before the drop, and risers and
+  impacts on the FX lane. Each one names the artist the idea comes from (Four
+  Tet, Floating Points, Aphex Twin, Paul Kalkbrenner, Stockhausen, Fred
+  again.., Skrillex).
+- **Notes have chance built in**: ghost notes and ornaments use Live's note
+  probability, so loops change slightly on every pass.
+- **A seamless replay**: the track ends on the chord that leads back into bar 1.
+- **A Session-view JAM scene**: a looping 16-bar clip of every part in the
+  JAM scene. Jam on it first, then arrange.
 
-- Slow Burn - gradual layer-by-layer build.
-- Two Peak Journey - two energetic crests with a reset between them.
-- False Drop - build toward impact, strip down, then return.
-- Late Bass Arrival - beauty and motion first, low-end payoff later.
-- Ambient Drift - low-density texture-led movement.
-- Club Tool - DJ-friendly groove sections and exits.
-- Breakdown Heavy - multiple breathers before the main return.
+## The cue sheet (start here)
 
-The selected recipe and track roster are shown in the summary report after
-generation. Surprise cues can include false drops, sudden mutes, texture-only
-bridges, withheld bass, and hook reprises.
+After each run, Tapeline writes a **cue sheet** and opens it in your browser,
+so it sits next to Live instead of in a dialog that blocks it. It's the same
+plan as the guide lanes, readable:
+
+- one block per section, with the feeling, bar range, time range and what's
+  playing
+- every bar where something happens, with the bar number matching Live's
+  ruler
+- what you'll already hear, marked "in the notes"
+- what needs your hands (mostly automation to draw), as checkboxes that
+  remember being ticked
+- a "Before you start" list: kits, samples, the vocal, the JAM scene
+- "Only my jobs" hides everything except the homework
+
+Sheets are saved in the extension's storage folder under
+`cue-sheets/<seed>.html`; the path is in the summary. To get the sheet for a
+track you already made, right-click a track header, choose **Tapeline: Cue
+Sheet Only (no tracks)**, and enter the same seed, mode, key and BPM. Nothing
+gets added to your set. `cue-sheet-example.html` in this folder is a sample.
+
+## How to read the set
+
+The five top lanes are guides:
+
+- `SECTIONS`: where you are and the feeling to aim for (the first clip says
+  START HERE).
+- `MOVES`: what changes at that bar, and whose idea it borrows.
+- `AUTOMATION` / `AUTOMATION 2`: what to draw, e.g.
+  `Bass › Auto Filter cutoff: closed -> fully open over 8 bars`. The SDK
+  can't write envelopes, so these are instructions. An Auto Filter is loaded
+  only on tracks that get a filter note, and space automation rides the sends
+  to return A (reverb) and B (delay).
+- `MIX NOTES`: mix moves for each section (high-pass filtering, mono sub,
+  sidechain, where parts clash).
+
+Below them, tracks are ordered and coloured in families: `DRUMS ·`, `LOW ·`,
+`MID ·`, `HIGH ·`, `FX ·` and `AUDIO ·`. The SDK can't create group tracks,
+so select a family and press Cmd+G.
+
+What you still drop in yourself (the summary lists it too): a drum kit (notes
+use the standard layout: C1 kick, D1 snare, D#1 clap, F#1 closed hat, A#1
+open hat), FX samples, a field recording and a voice memo for the two audio
+tracks. You can also swap Drift on the Acid track for your Serum 2 patch.
 
 ## Requirements
 
-- **Ableton Live 12.4.5 Suite Beta** or later (Extensions are Suite-only and
-  beta-only). Enable **Developer Mode** in Settings -> Extensions.
-- **Node.js >= 24** (the SDK targets v24 LTS).
-- The **Ableton Extensions SDK** (this repo provides `@ableton-extensions/sdk`
-  via `file:..`).
-- For packaging: **`@ableton-extensions/cli`** (`extensions-cli`), included with
-  the SDK download from Ableton/Centercode. See "Packaging" below.
+- **Ableton Live 12.4.5 Suite Beta** or later, with **Developer Mode** on
+  (Settings -> Extensions).
+- **Node.js >= 24**.
+- The Ableton Extensions SDK (this repo's root, linked via `file:..`) and the
+  CLI tarball at the repo root.
 
-## Install (development)
+## Run it
 
 ```bash
 cd tapeline
 npm install
+npm run dev     # with Live open: builds, then attaches to Live
 ```
 
-This links the local SDK (`@ableton-extensions/sdk` -> repo root) and installs
-the build/test toolchain (esbuild, tsx, typescript, vitest).
+Wait for `[tapeline] activated …`, leave the terminal running, then
+right-click any track header and choose **Tapeline: Generate 5am33r Track**.
+Set Key/Scale/BPM or leave them on Auto, then press Enter. To recall a
+track, paste its seed and set the same Key/Scale/BPM. It all goes
+in as one undo step.
 
-## Build
+If you get `Extension Host bring-up timed out (control channel handshake)`,
+run `npm run kill-host` and try again. If that still fails, restart Live.
+
+## Develop
 
 ```bash
-npm run build:dev   # typecheck + bundle to dist/extension.js (with sourcemap)
-npm run build       # production bundle (minified, no sourcemap)
+npm test             # generator checks (no Live needed)
+npm run build:dev    # typecheck + bundle with sourcemap
+npm run package      # build + tapeline-<version>.ablx
 ```
 
-The Extension Host loads a single standalone file, so everything (including the
-parameter dialog HTML) is bundled into `dist/extension.js` by esbuild.
+The tests check what matters musically and for Live:
 
-## Test
+- the same seed always gives the same track, and different seeds give
+  different tracks
+- clips never overlap on a track
+- notes are valid MIDI
+- every convention gets broken by some tracks (no hidden rules creeping back)
+- when a run picks a habit (late bass, silence before the drop, loop-back
+  ending), the notes really do it
+- the kick carries most of the track on average
+- notes stay in the scale outside the borrowed-chord windows
+- fresh seeds differ even when `Math.random` repeats
+- no two bars of hats or acid in a groove are copies
 
-```bash
-npm test
-```
-
-Covers the pure generator (no Live required): deterministic seeded generation,
-phrase alignment of every section and clip, BPM staying within each genre range,
-transition-timer events never exceeding their section length, and 5am33r Mode
-keeping bass out of the opening section.
-
-## Load into Live (development loop)
-
-During development you load the extension with the CLI's `run` command, **not**
-by dragging in a `.ablx`. `run` loads Live's `ExtensionHostNodeModule.node`,
-attaches your extension to a **running** Live instance over a local socket, and
-streams the extension's `console.log`/errors straight to your terminal.
-
-1. Launch Live (**12.4.5 Suite Beta** or later) and enable **Developer Mode**
-   under **Settings -> Extensions**.
-2. With Live open, from this folder run:
-
-```bash
-npm run dev
-```
-
-This builds `dist/extension.js`, kills any stray host process (see the gotcha
-below), then runs:
-
-```bash
-extensions-cli run . --live "/Applications/Ableton Live 12 Beta.app"
-```
-
-Override the app path with `ABLETON_LIVE_APP=/path/to/Live.app npm run dev` if
-your Live lives elsewhere.
-
-3. Wait for the line `[tapeline] activated. Tempo … bpm, … tracks.` That
-   confirms `activate()` ran and the context-menu action is registered.
-4. **Leave that terminal running.** `run` is a long-lived attach - quitting it
-   detaches the extension.
-5. Right-click any **track header** (MIDI or Audio track) and choose
-   **"Tapeline: Generate Live Set Template"**.
-6. In the dialog, pick a genre and parameters (e.g. 5am33r Mode, blank/random
-   duration or `240` seconds, 128 BPM, 16-bar phrases, wave energy, randomness
-   35) and click **Generate**.
-   Tapeline builds the tracks, sections, guide clips, timer clips, and
-   locators in the Arrangement, then shows a summary report. The whole
-   generation is a single undo step.
-
-### Gotcha: "Extension Host bring-up timed out (control channel handshake)"
-
-`run` spawns a bundled-node host that holds Live's connection socket. If it is
-killed unconfirmed (or you `Ctrl+C` it uncleanly), an **orphaned** host process
-can keep holding that socket - even across a Live restart - so every subsequent
-`run` times out on the handshake. Only one host can be attached at a time.
-
-Fix it by clearing stray hosts before re-running:
-
-```bash
-npm run kill-host        # pkill -f ExtensionHostNodeModule
-```
-
-`npm run dev` does this automatically via its `predev` step. If a `run` still
-times out after clearing hosts, fully quit and relaunch Live (repeated failed
-handshakes can leave Live's listener half-open) and run once.
-
-## Package and distribute
-
-```bash
-npm run package     # build + extensions-cli package -> tapeline-<version>.ablx
-```
-
-This uses `@ableton-extensions/cli`, wired as a dev dependency from the vendored
-tarball (`file:../ableton-extensions-cli-1.0.0-beta.0.tgz`). The tarball comes
-from the Ableton/Centercode SDK download and is not on the public npm registry.
-The command emits `tapeline-0.1.0.ablx` containing `manifest.json` and the
-bundled `dist/extension.js`.
-
-The `.ablx` is the **distribution** artifact: it installs via **Settings ->
-Extensions** (drag it into the panel), which is the path intended for
-Ableton-signed builds. For local iteration on an unsigned build, use the
-`npm run dev` loop above - dragging in the `.ablx` registers it in the list but
-does not load/run an unsigned dev extension, so the menu action will not appear.
-
-## Project layout
+## Layout
 
 ```
-tapeline/
-  manifest.json          # extension manifest
-  build.ts               # esbuild bundler
-  src/
-    extension.ts         # activate(): command + Track context-menu, dialog flow
-    abletonAdapter.ts    # applyToLive(): SDK calls (tracks, clips, locators)
-    generator.ts         # pure generateSet(): the structure engine
-    templates.ts         # the 5 genre presets
-    random.ts            # seeded PRNG (xmur3 + mulberry32)
-    types.ts             # shared data model
-    ui/interface.html    # parameter dialog (Live-themed)
-    __tests__/generator.test.ts
-  notes.md               # SDK findings + open items
+src/
+  extension.ts          menu command, seed dialog, Live scale, summary
+  abletonAdapter.ts     tracks, devices, clips + notes, JAM scene, locators
+  generator.ts          generateSet(): seed -> whole track plan (pure)
+  templates.ts          5am33r tracks, colours, devices, section blueprints
+  arrangementRecipes.ts journeys + climax-target layout
+  liberties.ts          which conventions this run follows or breaks
+  modes.ts              Calm and Banger: how each mode tilts the odds
+  moves.ts              moves, automation notes, mix notes
+  parts.ts              note generators (drums, bass, acid, keys, texture, hook, air)
+  theory.ts             keys, modes, progressions, voice-leading
+  random.ts             seeded PRNG
+  seed.ts               fresh seed per run (clock + crypto + counter)
+  ui/interface.html     the one-field dialog
 ```
-
-See `notes.md` for SDK details and items to verify against a live Live build.

@@ -1,116 +1,211 @@
 import {
+  type AudioTrack,
   type ExtensionContext,
-  type MidiTrack,
   type MidiClip,
+  type MidiTrack,
+  type NoteDescription,
+  type Track,
 } from "@ableton-extensions/sdk";
-import {
-  type GeneratedSet,
-  TRANSITION_TIMER_TRACK,
-  BEATS_PER_BAR,
-} from "./types.js";
+import { BEATS_PER_BAR, type GeneratedSet, type Note, type TrackSpec } from "./types.js";
 
 type Ctx = ExtensionContext<"1.0.0">;
-type Track = MidiTrack<"1.0.0">;
+type AnyTrack = Track<"1.0.0">;
+type Midi = MidiTrack<"1.0.0">;
+type Audio = AudioTrack<"1.0.0">;
 type Clip = MidiClip<"1.0.0">;
 
-const bars = (n: number): number => n * BEATS_PER_BAR;
+const beats = (bars: number): number => bars * BEATS_PER_BAR;
+
+export type ApplyReport = {
+  /** "Track: Device" entries Live refused to load. */
+  failedDevices: string[];
+  jamScene: boolean;
+  trackOrder: "forward" | "reverse" | "unknown";
+  /** Return tracks in the set (sends go to A = reverb, B = delay). */
+  returns: number;
+};
+
+function toNoteDescriptions(notes: Note[]): NoteDescription[] {
+  return notes.map((n) => ({
+    pitch: n.pitch,
+    startTime: n.startTime,
+    duration: n.duration,
+    velocity: n.velocity,
+    ...(n.probability !== undefined ? { probability: n.probability } : {}),
+    ...(n.velocityDeviation !== undefined ? { velocityDeviation: n.velocityDeviation } : {}),
+  }));
+}
 
 /**
- * Applies a generated template to the current Live Set.
- *
- * Everything is created in the Arrangement view: one MIDI track per template
- * track, empty named/colored guide clips per section, short timer clips on the
- * TRANSITION TIMER lane, and cue-point locators. The work runs inside a single
- * progress dialog and a single undo transaction so the whole generation is one
- * user-facing undo step.
- *
- * Only generates structure - never any audio.
+ * Builds the generated track in the current Live Set: tracks with native
+ * devices, arrangement clips full of notes, the guide lanes, a Session-view
+ * JAM scene and locators. One progress dialog, one undo step.
  */
-export async function applyToLive(context: Ctx, set: GeneratedSet): Promise<void> {
+export async function applyToLive(context: Ctx, set: GeneratedSet): Promise<ApplyReport> {
   const song = context.application.song;
+  const report: ApplyReport = { failedDevices: [], jamScene: false, trackOrder: "unknown", returns: song.returnTracks.length };
 
   await context.ui.withinProgressDialog(
-    `Tapeline: generating "${set.summary.genreName}"...`,
+    `Tapeline: ${set.summary.keyLabel}, ${set.bpm} BPM...`,
     { progress: 0 },
     async (update, signal) => {
       await update("Setting tempo...", 2);
       song.tempo = set.bpm;
-
-      // The track/clip/locator creation is grouped into one undo step. The
-      // callback returns a promise; the transaction stays open until it
-      // settles (see SDK withinTransaction docs).
-      await context.withinTransaction(() => build(context, set, update, signal));
-
-      if (!signal.aborted) {
-        await update("Done", 100);
-      }
+      await context.withinTransaction(() => build(context, set, report, update, signal));
+      if (!signal.aborted) await update("Done", 100);
     },
   );
+  return report;
+}
+
+function indexOfTrack(context: Ctx, track: AnyTrack): number {
+  return context.application.song.tracks.findIndex((t) => t.handle.id === track.handle.id);
+}
+
+/**
+ * New tracks go "after the last selected track". Depending on whether Live
+ * moves the selection to each new track, a batch can come out reversed, so we
+ * probe with two throwaway tracks and create in whichever order ends correct.
+ */
+async function detectInsertOrder(context: Ctx): Promise<"forward" | "reverse"> {
+  const song = context.application.song;
+  try {
+    const a = await song.createMidiTrack();
+    const b = await song.createMidiTrack();
+    const order = indexOfTrack(context, b) > indexOfTrack(context, a) ? "forward" : "reverse";
+    await song.deleteTrack(b);
+    await song.deleteTrack(a);
+    return order;
+  } catch (e) {
+    console.error("[tapeline] insert-order probe failed", e);
+    return "forward";
+  }
+}
+
+async function createTracks(
+  context: Ctx,
+  specs: TrackSpec[],
+  report: ApplyReport,
+): Promise<Map<string, AnyTrack>> {
+  const song = context.application.song;
+  const order = await detectInsertOrder(context);
+  report.trackOrder = order;
+  const sequence = order === "forward" ? specs : [...specs].reverse();
+  const byName = new Map<string, AnyTrack>();
+  for (const spec of sequence) {
+    const track: AnyTrack = spec.kind === "audio" ? await song.createAudioTrack() : await song.createMidiTrack();
+    track.name = spec.name;
+    byName.set(spec.name, track);
+  }
+  return byName;
+}
+
+async function loadDevices(track: AnyTrack, spec: TrackSpec, report: ApplyReport): Promise<void> {
+  let index = 0;
+  for (const device of spec.devices) {
+    try {
+      await track.insertDevice(device, index);
+      index++;
+    } catch (e) {
+      report.failedDevices.push(`${spec.name}: ${device}`);
+      console.error(`[tapeline] could not load ${device} on ${spec.name}`, e);
+    }
+  }
+  if (spec.sends) {
+    // Shared space instead of a reverb on every track: send to the set's
+    // return A (reverb) and B (delay).
+    const sends = track.mixer.sends;
+    for (let i = 0; i < spec.sends.length; i++) {
+      const param = sends[i];
+      const amount = spec.sends[i];
+      if (!param || amount === undefined) continue;
+      try {
+        await param.setValue(param.min + amount * (param.max - param.min));
+      } catch (e) {
+        console.error(`[tapeline] could not set send ${i} on ${spec.name}`, e);
+      }
+    }
+  }
+  if (spec.pan !== undefined) {
+    try {
+      await track.mixer.panning.setValue(spec.pan);
+    } catch (e) {
+      console.error(`[tapeline] could not pan ${spec.name}`, e);
+    }
+  }
 }
 
 async function build(
   context: Ctx,
   set: GeneratedSet,
+  report: ApplyReport,
   update: (text: string, progress?: number) => Promise<void>,
   signal: AbortSignal,
 ): Promise<void> {
   const song = context.application.song;
 
-  // --- 1. Tracks ------------------------------------------------------------
-  await update("Creating tracks...", 8);
-  const created = await Promise.all(set.tracks.map(() => song.createMidiTrack()));
+  // --- 1. Tracks + devices -------------------------------------------------
+  await update("Creating tracks...", 5);
+  const tracks = await createTracks(context, set.tracks, report);
   if (signal.aborted) return;
 
-  const trackByName = new Map<string, Track>();
-  created.forEach((track, i) => {
-    const spec = set.tracks[i];
-    if (!spec) return;
-    track.name = spec.name;
-    trackByName.set(spec.name, track);
-  });
-
-  // --- 2. Guide clips (one per participating track, per section) ------------
-  await update("Placing guide clips...", 30);
-  const clipJobs: Promise<unknown>[] = [];
-  for (const clip of set.clips) {
-    const track = trackByName.get(clip.trackName);
-    if (!track) continue;
-    clipJobs.push(
-      track
-        .createMidiClip(bars(clip.startBar), bars(clip.lengthBars))
-        .then((c: Clip) => {
-          c.name = clip.name;
-          c.color = clip.color;
-        }),
-    );
+  await update("Loading instruments and effects...", 15);
+  for (const spec of set.tracks) {
+    const track = tracks.get(spec.name);
+    if (track) await loadDevices(track, spec, report);
+    if (signal.aborted) return;
   }
-  await Promise.all(clipJobs);
-  if (signal.aborted) return;
 
-  // --- 3. Transition timer clips -------------------------------------------
-  await update("Adding transition timers...", 65);
-  const timerTrack = trackByName.get(TRANSITION_TIMER_TRACK);
-  if (timerTrack) {
-    // One short (1-bar) clip per timer event, named with the instruction.
-    const timerJobs = set.timerEvents.map((event) =>
-      timerTrack
-        .createMidiClip(bars(event.bar), bars(1))
-        .then((c: Clip) => {
-          c.name = event.instruction;
-          c.color = 0xff3b30;
-        }),
+  // --- 2. Arrangement clips (music + guide lanes) ---------------------------
+  const total = set.clips.length;
+  let done = 0;
+  const batchSize = 24;
+  for (let i = 0; i < total; i += batchSize) {
+    if (signal.aborted) return;
+    await update(`Writing clips and notes (${done}/${total})...`, 30 + Math.round((done / total) * 50));
+    const batch = set.clips.slice(i, i + batchSize);
+    await Promise.all(
+      batch.map(async (clip) => {
+        const track = tracks.get(clip.trackName) as Midi | Audio | undefined;
+        if (!track || !("createMidiClip" in track)) return;
+        const c: Clip = await (track as Midi).createMidiClip(beats(clip.startBar), beats(clip.lengthBars));
+        c.name = clip.name;
+        c.color = clip.color;
+        if (clip.notes.length > 0) c.notes = toNoteDescriptions(clip.notes);
+      }),
     );
-    await Promise.all(timerJobs);
+    done += batch.length;
   }
-  if (signal.aborted) return;
 
-  // --- 4. Cue-point locators -----------------------------------------------
-  await update("Marking sections...", 85);
-  // Created sequentially: cue points are keyed by time and creating many at
-  // once can race on ordering.
+  // --- 3. Session view JAM scene --------------------------------------------
+  await update("Building the JAM scene...", 85);
+  try {
+    const scene = await song.createScene(-1);
+    scene.name = set.jam.sceneName;
+    const sceneIndex = song.scenes.findIndex((s) => s.handle.id === scene.handle.id);
+    if (sceneIndex < 0) throw new Error("new scene not found in song.scenes");
+    await Promise.all(
+      set.jam.clips.map(async (jam) => {
+        const track = tracks.get(jam.trackName);
+        const slot = track?.clipSlots[sceneIndex];
+        if (!slot) return;
+        const c = await slot.createMidiClip(beats(jam.lengthBars));
+        c.name = jam.name;
+        c.color = jam.color;
+        c.looping = true;
+        c.notes = toNoteDescriptions(jam.notes);
+      }),
+    );
+    report.jamScene = true;
+  } catch (e) {
+    console.error("[tapeline] JAM scene failed", e);
+  }
+
+  // --- 4. Locators (sequential: cue points are keyed by time) ----------------
+  await update("Marking sections...", 93);
   for (const marker of set.cueMarkers) {
     if (signal.aborted) return;
-    const cue = await song.createCuePoint(bars(marker.bar));
+    const cue = await song.createCuePoint(beats(marker.bar));
     cue.name = marker.name;
   }
 }

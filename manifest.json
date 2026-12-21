@@ -1,7 +1,7 @@
 {
   "name": "tapeline",
   "author": "Tapeline",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "entry": "dist/extension.js",
   "minimumApiVersion": "1.0.0"
 }

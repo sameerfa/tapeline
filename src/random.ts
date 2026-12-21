@@ -1,8 +1,9 @@
 // Seeded, deterministic pseudo-random number generator.
 //
 // Same seed string -> same sequence, on every machine and run. This is the only
-// source of randomness Tapeline uses, which guarantees that identical
-// parameters + seed always produce an identical template.
+// source of randomness the generator uses, so a seed always recalls the exact
+// same track. The extension hands in a fresh seed on every run, which is what
+// makes every generation different.
 
 /** Hashes a string into a 32-bit seed (xmur3). */
 function xmur3(str: string): () => number {
@@ -19,7 +20,7 @@ function xmur3(str: string): () => number {
   };
 }
 
-/** mulberry32 PRNG: fast, deterministic, good enough for structural choices. */
+/** mulberry32 PRNG: fast, deterministic, good enough for musical choices. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -39,9 +40,19 @@ export class SeededRandom {
     this.next = mulberry32(seedFn());
   }
 
+  /** Independent child stream, so one part's choices don't shift another's. */
+  fork(label: string): SeededRandom {
+    return new SeededRandom(`${this.nextInt(0, 2 ** 31)}:${label}`);
+  }
+
   /** Float in [0, 1). */
   float(): number {
     return this.next();
+  }
+
+  /** Float in [min, max). */
+  range(min: number, max: number): number {
+    return min + this.next() * (max - min);
   }
 
   /** Integer in [min, max] inclusive. */
@@ -63,6 +74,18 @@ export class SeededRandom {
       throw new Error("Cannot pick from an empty array");
     }
     return items[this.nextInt(0, items.length - 1)] as T;
+  }
+
+  /** Picks one element, biased by non-negative weights. */
+  weighted<T>(items: readonly T[], weightFor: (item: T) => number): T {
+    const total = items.reduce((sum, item) => sum + Math.max(0, weightFor(item)), 0);
+    if (total <= 0) return this.pick(items);
+    let cursor = this.next() * total;
+    for (const item of items) {
+      cursor -= Math.max(0, weightFor(item));
+      if (cursor <= 0) return item;
+    }
+    return items[items.length - 1] as T;
   }
 
   /** Returns a new array shuffled with Fisher-Yates (does not mutate input). */

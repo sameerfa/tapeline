@@ -6,16 +6,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Tapeline</title>
   <script>
-    // Genre metadata, kept in sync with src/templates.ts. The webview runs in
-    // isolation and cannot import the extension, so this is duplicated here.
-    const GENRES = [
-      { id: "ambient-ukg", name: "Ambient UKG", defaultBpm: 128, min: 124, max: 132, energy: "wave" },
-      { id: "deep-house", name: "Deep House", defaultBpm: 122, min: 118, max: 124, energy: "slow-build" },
-      { id: "ambient-house", name: "Ambient House", defaultBpm: 116, min: 108, max: 124, energy: "ambient-drift" },
-      { id: "breakbeat", name: "Breakbeat", defaultBpm: 132, min: 126, max: 140, energy: "drop-focused" },
-      { id: "5am33r", name: "5am33r Mode", defaultBpm: 128, min: 118, max: 132, energy: "wave" },
-    ];
-
     const isWebKit =
       window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.live;
     const isWebView2 = window.chrome && window.chrome.webview;
@@ -24,67 +14,30 @@
       if (isWebKit) window.webkit.messageHandlers.live.postMessage(message);
       else if (isWebView2) window.chrome.webview.postMessage(message);
     }
-    function closeWithResult(result) {
+    function closeWith(result) {
       sendMessage({ method: "close_and_send", params: [JSON.stringify(result)] });
     }
     function cancel() {
-      closeWithResult(null);
+      closeWith(null);
     }
-
-    function currentGenre() {
-      const id = document.getElementById("genre").value;
-      return GENRES.find((g) => g.id === id) || GENRES[0];
-    }
-
-    function applyGenreDefaults() {
-      const g = currentGenre();
-      const bpm = document.getElementById("bpm");
-      bpm.value = g.defaultBpm;
-      bpm.min = g.min;
-      bpm.max = g.max;
-      document.getElementById("bpmRange").textContent = `range ${g.min}-${g.max} BPM`;
-      document.getElementById("energy").value = g.energy;
-    }
-
-    function clampBpm() {
-      const g = currentGenre();
-      const bpm = document.getElementById("bpm");
-      let v = parseInt(bpm.value, 10);
-      if (Number.isNaN(v)) v = g.defaultBpm;
-      v = Math.max(g.min, Math.min(g.max, v));
-      bpm.value = v;
-      return v;
-    }
-
     function submit() {
-      const g = currentGenre();
-      const seedRaw = document.getElementById("seed").value.trim();
-      const durationRaw = document.getElementById("durationSeconds").value.trim();
-      const durationSeconds = Number(durationRaw);
-      const result = {
-        genreId: g.id,
-        bpm: clampBpm(),
-        phraseLengthBars: parseInt(document.getElementById("phrase").value, 10),
-        energyCurve: document.getElementById("energy").value,
-        randomness: parseInt(document.getElementById("randomness").value, 10),
-        seed: seedRaw.length > 0 ? seedRaw : undefined,
-        ...(durationRaw.length > 0 && Number.isFinite(durationSeconds) && durationSeconds > 0
-          ? { durationSeconds }
-          : {}),
-      };
-      closeWithResult(result);
+      const root = document.getElementById("root").value;
+      const mode = document.getElementById("mode").value;
+      const bpm = parseFloat(document.getElementById("bpm").value);
+      const trackMode = document.getElementById("trackMode").value;
+      closeWith({
+        trackMode: trackMode === "" ? null : trackMode,
+        seed: document.getElementById("seed").value.trim(),
+        root: root === "" ? null : parseInt(root, 10),
+        mode: mode === "" ? null : mode,
+        bpm: Number.isFinite(bpm) && bpm > 0 ? bpm : null,
+      });
     }
 
     document.addEventListener("DOMContentLoaded", () => {
-      document.getElementById("genre").addEventListener("change", applyGenreDefaults);
-      document.getElementById("bpm").addEventListener("blur", clampBpm);
-      const r = document.getElementById("randomness");
-      const rv = document.getElementById("randomnessValue");
-      r.addEventListener("input", () => (rv.textContent = r.value));
-      rv.textContent = r.value;
-      applyGenreDefaults();
+      document.getElementById("go").focus();
       document.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && e.target.tagName !== "TEXTAREA") submit();
+        if (e.key === "Enter") submit();
         if (e.key === "Escape") cancel();
       });
     });
@@ -94,7 +47,6 @@
     *:not(dialog) { margin: 0; }
     input, button, select { font: inherit; }
 
-    /* Live dark-theme tokens (from the official SDK example). */
     :root {
       --p-live-ui-bg: hsl(0, 0%, 21%);
       --p-live-control-bg: hsl(0, 0%, 16%);
@@ -114,24 +66,13 @@
       -webkit-font-smoothing: antialiased;
       height: 100%;
     }
-    body { height: 100%; display: flex; flex-direction: column; padding: 1.25em; gap: 0.9em; overflow: auto; }
-
-    h1 {
-      font-size: 1.35rem;
-      color: #fff;
-      font-weight: 700;
-      letter-spacing: 0.02em;
-    }
-    .subtitle { color: var(--p-live-text-secondary); margin-top: -0.4em; }
-
-    .form { display: flex; flex-direction: column; gap: 0.7em; }
+    body { height: 100%; display: flex; flex-direction: column; padding: 1.25em; gap: 0.9em; }
+    h1 { font-size: 1.35rem; color: #fff; font-weight: 700; letter-spacing: 0.02em; }
+    .subtitle { color: var(--p-live-text-secondary); margin-top: 0.2em; line-height: 1.4; }
     .label { display: flex; flex-direction: column; gap: 0.25em; }
-    .label > span { display: flex; justify-content: space-between; align-items: baseline; }
     .hint { color: var(--p-live-text-secondary); font-size: 0.9em; }
-
-    .input, .select {
+    .input {
       font-size: 1rem;
-      line-height: 1.5;
       background-color: var(--p-live-input-bg);
       color: var(--p-live-text-primary);
       border: 1px solid var(--p-live-control-border);
@@ -139,17 +80,12 @@
       padding: 0 0.4em;
       width: 100%;
     }
-    .input:focus, .select:focus { outline: 2px solid var(--p-live-text-secondary); }
-
-    input[type="range"] { width: 100%; accent-color: var(--p-live-accent-primary); }
-
+    .input:focus { outline: 2px solid var(--p-live-text-secondary); }
     .row { display: flex; gap: 0.6em; }
     .row > .label { flex: 1; }
-
-    .buttons { display: flex; gap: 0.5em; justify-content: flex-end; margin-top: 0.4em; }
+    .buttons { display: flex; gap: 0.5em; justify-content: flex-end; margin-top: auto; }
     .button {
       font-size: 1rem;
-      line-height: 1;
       background-color: var(--p-live-control-bg);
       color: var(--p-live-text-primary);
       border: 1px solid var(--p-live-control-border);
@@ -157,79 +93,66 @@
       padding: 0 1.1em;
       border-radius: 12px;
       cursor: pointer;
-      user-select: none;
       white-space: nowrap;
     }
-    .button:hover { background-color: hsl(0, 0%, 14%); }
-    .button.primary:active,
-    .button.primary { color: hsl(0, 0%, 7%); background-color: var(--p-live-accent-primary); }
+    .button.primary { color: hsl(0, 0%, 7%); background-color: var(--p-live-accent-primary); font-weight: 700; }
     .button:focus { outline: 2px solid var(--p-live-text-secondary); }
   </style>
 </head>
 
 <body>
   <div>
-    <h1>Tapeline</h1>
-    <div class="subtitle">Generate a live-set template scaffold</div>
+    <h1>Tapeline · 5am33r</h1>
+    <div class="subtitle">One click, a new track. Every run is different.</div>
   </div>
 
-  <div class="form">
-    <label class="label" for="genre">
-      <span>Genre preset</span>
-      <select class="select" id="genre">
-        <option value="ambient-ukg">Ambient UKG</option>
-        <option value="deep-house">Deep House</option>
-        <option value="ambient-house">Ambient House</option>
-        <option value="breakbeat">Breakbeat</option>
-        <option value="5am33r">5am33r Mode</option>
+  <label class="label" for="trackMode">
+    <span>Mode</span>
+    <select class="input" id="trackMode">
+      <option value="">Surprise me</option>
+      <option value="calm">Calm: space, warmth, a slow walk</option>
+      <option value="banger">Banger: hips, vocal chops, drops</option>
+    </select>
+  </label>
+
+  <div class="row">
+    <label class="label" for="root">
+      <span>Key</span>
+      <select class="input" id="root">
+        <option value="">Auto</option>
+        <option value="0">C</option><option value="1">C#</option><option value="2">D</option>
+        <option value="3">D#</option><option value="4">E</option><option value="5">F</option>
+        <option value="6">F#</option><option value="7">G</option><option value="8">G#</option>
+        <option value="9">A</option><option value="10">A#</option><option value="11">B</option>
       </select>
     </label>
-
-    <div class="row">
-      <label class="label" for="durationSeconds">
-        <span>Duration <span class="hint">seconds, blank = random</span></span>
-        <input class="input" type="number" id="durationSeconds" step="0.1" min="0" placeholder="e.g. 240" />
-      </label>
-      <label class="label" for="bpm">
-        <span>BPM <span class="hint" id="bpmRange"></span></span>
-        <input class="input" type="number" id="bpm" step="1" />
-      </label>
-    </div>
-
-    <div class="row">
-      <label class="label" for="phrase">
-        <span>Phrase length</span>
-        <select class="select" id="phrase">
-          <option value="8">8 bars</option>
-          <option value="16" selected>16 bars</option>
-          <option value="32">32 bars</option>
-        </select>
-      </label>
-      <label class="label" for="energy">
-        <span>Energy curve</span>
-        <select class="select" id="energy">
-          <option value="slow-build">slow-build</option>
-          <option value="wave">wave</option>
-          <option value="drop-focused">drop-focused</option>
-          <option value="ambient-drift">ambient-drift</option>
-        </select>
-      </label>
-    </div>
-
-    <label class="label" for="randomness">
-      <span>Randomness <span class="hint"><span id="randomnessValue">35</span> / 100</span></span>
-      <input type="range" id="randomness" min="0" max="100" value="35" />
+    <label class="label" for="mode">
+      <span>Scale</span>
+      <select class="input" id="mode">
+        <option value="">Auto</option>
+        <option value="Dorian">Dorian (minor, sunny)</option>
+        <option value="Aeolian">Aeolian (minor)</option>
+        <option value="Phrygian">Phrygian (dark)</option>
+        <option value="Lydian">Lydian (floating)</option>
+        <option value="Mixolydian">Mixolydian (warm)</option>
+        <option value="Major">Major</option>
+      </select>
     </label>
-
-    <label class="label" for="seed">
-      <span>Seed <span class="hint">optional - same seed = same result</span></span>
-      <input class="input" type="text" id="seed" placeholder="e.g. sunday-morning" />
+    <label class="label" for="bpm">
+      <span>BPM</span>
+      <input class="input" type="number" id="bpm" min="60" max="200" step="0.5" placeholder="Auto" />
     </label>
+  </div>
+  <div class="hint">Auto uses Live's scale when Scale Mode is on, otherwise surprises you.</div>
 
-    <div class="buttons">
-      <button class="button" onclick="cancel()">Cancel</button>
-      <button class="button primary" onclick="submit()">Generate</button>
-    </div>
+  <label class="label" for="seed">
+    <span>Seed <span class="hint">leave empty for a new track, or paste one to bring it back</span></span>
+    <input class="input" type="text" id="seed" placeholder="e.g. golden-fountain-4821" />
+  </label>
+
+  <div class="buttons">
+    <button class="button" onclick="cancel()">Cancel</button>
+    <button class="button primary" id="go" onclick="submit()">Generate</button>
   </div>
 </body>
 

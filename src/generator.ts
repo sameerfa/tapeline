@@ -1,489 +1,526 @@
+// generateSet(): seed in, a whole 5am33r track plan out. Pure and
+// deterministic: the same seed (and Live scale) always gives the same track.
+
 import {
-  type GenreTemplate,
-  type SectionRule,
-  type TrackRole,
-  type TapelineParams,
-  type GeneratedSet,
-  type GeneratedTrack,
-  type GeneratedSection,
-  type GeneratedClip,
-  type TimerEvent,
-  type CueMarker,
-  type GeneratedSurpriseEvent,
-  type SummaryReport,
-  TRANSITION_TIMER_TRACK,
-  SCENE_NOTES_TRACK,
   BEATS_PER_BAR,
+  LANE_AUTOMATION,
+  LANE_AUTOMATION_2,
+  LANE_MIX,
+  LANE_MOVES,
+  LANE_SECTIONS,
+  type AutomationMove,
+  type Band,
+  type ClipSpec,
+  type CueMarker,
+  type GeneratedSection,
+  type GeneratedSet,
+  type Influence,
+  type JamClip,
+  type Move,
+  type Note,
+  type Role,
+  type TapelineParams,
+  type TrackSpec,
 } from "./types.js";
-import { getTemplate } from "./templates.js";
 import { SeededRandom } from "./random.js";
-import {
-  chooseArrangementRecipe,
-  classifyRecipePhase,
-  selectTrackRoster,
-} from "./arrangementRecipes.js";
+import { borrowedChord, chooseProgression, reharmonise, resolveKey } from "./theory.js";
+import { INSTRUMENT_POOLS, ROLE_BAND, TRACKS, trackFor } from "./templates.js";
+import { profileFor, type Mode } from "./modes.js";
+import { chooseLiberties, describeLiberties } from "./liberties.js";
+import { GOLDEN, chooseJourney, layoutJourney, type LaidOutSection } from "./arrangementRecipes.js";
+import { MUTING_MOVES, mixNote, packLanes, planAutomation, scheduleMoves } from "./moves.js";
+import { FX_PAD, PART_GENERATORS, chooseStyle, type BorrowWindow, type PartContext, type Style } from "./parts.js";
 
-// Words the "prepare transition" instruction can resolve to. Varied by the RNG.
-const TRANSITION_WORDS = ["filter", "wash", "mute", "riser", "texture swap"];
-const RANDOM_DURATION_MIN_TENTHS = 601; // 60.1 seconds
-const RANDOM_DURATION_MAX_TENTHS = 2999; // 299.9 seconds
+const pad2 = (n: number): string => String(n).padStart(2, "0");
 
-// Live clip colors as packed RGB integers (0xRRGGBB). The exact integer
-// encoding Live expects is verified separately (see notes.md / adapter); the
-// adapter is responsible for any re-encoding. Keep one color per role so a live
-// performer can read the arrangement at a glance.
-const ROLE_COLOR: Record<TrackRole, number> = {
-  texture: 0x6fa8dc, // sky blue
-  drums: 0xe06666, // warm red
-  bass: 0x8e7cc3, // violet
-  chords: 0xf6b26b, // amber
-  melody: 0xffd966, // yellow
-  vocal: 0x93c47d, // green
-  fx: 0x76a5af, // teal
-  guide: 0xb7b7b7, // grey
-  timer: 0xff3b30, // alert red
+const MUSICAL_ROLES: Role[] = ["kick", "drums", "hats", "bass", "acid", "chords", "texture", "motif", "air", "chops"];
+
+/** Removes or trims notes that fall inside [from, to) beats. */
+function carve(notes: Note[], from: number, to: number): Note[] {
+  const out: Note[] = [];
+  for (const n of notes) {
+    const end = n.startTime + n.duration;
+    if (n.startTime >= from && n.startTime < to) continue;
+    if (n.startTime < from && end > from) {
+      const duration = from - n.startTime;
+      if (duration >= 0.05) out.push({ ...n, duration: Math.round(duration * 1000) / 1000 });
+      continue;
+    }
+    out.push(n);
+  }
+  return out;
+}
+
+/** Applies kick-drops, false drops, strip-downs and silence gaps to a clip. */
+function applyMutes(notes: Note[], role: Role, clipStartBar: number, moves: Move[]): Note[] {
+  let out = notes;
+  for (const m of moves) {
+    const muted = MUTING_MOVES[m.kind];
+    if (!muted) continue;
+    if (muted !== "all" && !muted.includes(role)) continue;
+    let from = (m.bar - clipStartBar) * BEATS_PER_BAR;
+    const to = (m.bar - clipStartBar + m.bars) * BEATS_PER_BAR;
+    if (m.kind === "silence-gap") from = to - 1; // the very last beat
+    out = carve(out, from, to);
+  }
+  return out;
+}
+
+// Tiny unrepeatable slop on top of each player's habits, in beats.
+const JITTER: Partial<Record<Role, number>> = {
+  kick: 0.001, drums: 0.004, hats: 0.005, bass: 0.003, acid: 0.002,
+  chords: 0.005, motif: 0.006, air: 0.006, chops: 0.004,
 };
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
+function lateness(role: Role, style: Style): number {
+  if (role === "drums") return style.feel.clap;
+  if (role === "hats") return style.feel.hats;
+  if (role === "bass") return style.feel.bass;
+  if (role === "chords") return style.feel.keys;
+  return 0;
 }
 
-function pad2(n: number): string {
-  return String(n).padStart(2, "0");
+function habitFor(role: Role, style: Style): { timing: number[]; velocity: number[] } | null {
+  if (role === "kick" || role === "drums" || role === "hats") return style.habits.drums;
+  if (role === "chords" || role === "motif" || role === "chops") return style.habits.keys;
+  if (role === "bass" || role === "acid") return style.habits.bass;
+  return null;
 }
 
-/** Snaps `section`'s bar bounds to whole multiples of the chosen phrase length. */
-function normalizeBounds(
-  section: SectionRule,
-  phrase: number,
-): { min: number; max: number } {
-  const min = Math.max(phrase, Math.ceil(section.minBars / phrase) * phrase);
-  const max = Math.max(min, Math.floor(section.maxBars / phrase) * phrase);
-  return { min, max };
-}
-
-/** Discrete phrase-aligned length options between min and max (inclusive). */
-function lengthOptions(min: number, max: number, phrase: number): number[] {
-  const opts: number[] = [];
-  for (let l = min; l <= max; l += phrase) {
-    opts.push(l);
-  }
-  return opts.length > 0 ? opts : [min];
-}
-
-function randomDurationSeconds(rng: SeededRandom): number {
-  let tenths = rng.nextInt(RANDOM_DURATION_MIN_TENTHS, RANDOM_DURATION_MAX_TENTHS);
-  if (tenths % 10 === 0) tenths += 1;
-  return tenths / 10;
-}
-
-/** Resolve the effective seed: explicit seed, else derived from all params. */
-function resolveSeed(params: TapelineParams): string {
-  if (params.seed && params.seed.trim().length > 0) {
-    return params.seed.trim();
-  }
-  return [
-    params.genreId,
-    params.durationSeconds ?? "random-duration",
-    params.bpm,
-    params.phraseLengthBars,
-    params.energyCurve,
-    params.randomness,
-  ].join("|");
+/** Deterministic 0..1 hash: same inputs, same answer. */
+function hash01(...parts: (string | number)[]): number {
+  let h = 2166136261;
+  for (const ch of parts.join("|")) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  h = Math.imul(h ^ (h >>> 13), 3266489909);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /**
- * Orders the template's sections: intro pinned first, outro pinned last, and
- * "compatible" middle sections (those with the same number of required
- * elements) optionally reordered by the seeded RNG. Sections are kept in
- * ascending complexity so the energy arc (build -> peak -> resolve) survives.
+ * Makes the parts feel played, not generated:
+ * - Each player has consistent habits (the same push/drag and accents per
+ *   16th, every bar), plus a few milliseconds of slop.
+ * - Dynamics follow the phrase: settle after the downbeat, lean into the
+ *   last bars, land the next phrase's "one".
+ * - Optional notes become written variations: decided per position in the
+ *   8-bar phrase, so the same fill comes back in the same spot next phrase,
+ *   like a part someone wrote, not a dice roll. Only quiet ghost notes keep
+ *   a little live chance.
  */
-function orderSections(
-  template: GenreTemplate,
+function humanize(
+  notes: Note[],
+  role: Role,
+  style: Style,
+  clipStartBar: number,
+  sectionStartBar: number,
+  seed: string,
   rng: SeededRandom,
-  randomnessFactor: number,
-): SectionRule[] {
-  const intro = template.sections.filter((s) => s.position === "intro");
-  const outro = template.sections.filter((s) => s.position === "outro");
-  const middle = template.sections.filter(
-    (s) => s.position !== "intro" && s.position !== "outro",
-  );
+): Note[] {
+  const jitter = JITTER[role] ?? 0;
+  const late = lateness(role, style);
+  const habit = habitFor(role, style);
+  const out: Note[] = [];
+  for (const n of notes) {
+    const absBar = clipStartBar + Math.floor(n.startTime / BEATS_PER_BAR);
+    const barInPhrase = (absBar - sectionStartBar) % 8;
+    const step = Math.round((n.startTime % BEATS_PER_BAR) / 0.25) % 16;
 
-  if (randomnessFactor === 0) {
-    return [...intro, ...middle, ...outro];
-  }
-
-  // Group middles by required-element count (a complexity proxy) and shuffle
-  // within each group when randomness calls for it. Groups stay in ascending
-  // order so we never, e.g., place the full-groove return before the build.
-  const groups = new Map<number, SectionRule[]>();
-  for (const s of middle) {
-    const key = s.requiredElements.length;
-    const list = groups.get(key) ?? [];
-    list.push(s);
-    groups.set(key, list);
-  }
-  const orderedMiddle: SectionRule[] = [];
-  for (const key of [...groups.keys()].sort((a, b) => a - b)) {
-    const list = groups.get(key) as SectionRule[];
-    orderedMiddle.push(...(rng.chance(randomnessFactor) ? rng.shuffle(list) : list));
-  }
-  return [...intro, ...orderedMiddle, ...outro];
-}
-
-/**
- * Computes a length (in bars) for each ordered section so that the total
- * matches the target duration exactly while every section remains a whole
- * multiple of the phrase length. Returns the (possibly extended) section list
- * paired with its length; reprises of middle sections are appended when a long
- * duration cannot be filled by growing existing sections.
- */
-function layoutSections(
-  ordered: SectionRule[],
-  phrase: number,
-  targetBars: number,
-  rng: SeededRandom,
-  randomnessFactor: number,
-): { rule: SectionRule; length: number; isReprise: boolean }[] {
-  const bounds = ordered.map((s) => normalizeBounds(s, phrase));
-  const isMiddle = ordered.map(
-    (s) => s.position !== "intro" && s.position !== "outro",
-  );
-
-  // Working copy we can trim down for short durations.
-  const layout = ordered.map((rule, i) => {
-    const { min, max } = bounds[i] as { min: number; max: number };
-    const opts = lengthOptions(min, max, phrase);
-    const length =
-      randomnessFactor > 0 && rng.chance(randomnessFactor)
-        ? rng.pick(opts)
-        : min;
-    return { rule, length, min, max, middle: isMiddle[i] as boolean, isReprise: false };
-  });
-
-  const total = () => layout.reduce((sum, s) => sum + s.length, 0);
-
-  // Too long for the target: first pull every section back to its minimum.
-  if (total() > targetBars) {
-    for (const s of layout) {
-      s.length = s.min;
-    }
-  }
-  // Still too long: drop trailing middle sections (keep intro, outro, >=1 middle).
-  while (total() > targetBars) {
-    const middleCount = layout.filter((s) => s.middle).length;
-    if (middleCount <= 1) break;
-    // Remove the last middle section (the one just before the outro).
-    let removeAt = -1;
-    for (let i = layout.length - 1; i >= 0; i--) {
-      if (layout[i]?.middle) {
-        removeAt = i;
-        break;
-      }
-    }
-    if (removeAt < 0) break;
-    layout.splice(removeAt, 1);
-  }
-
-  // Too short: grow growable sections one phrase at a time, preferring middles.
-  let guard = 0;
-  while (total() < targetBars && guard++ < 100000) {
-    const growable = layout.filter((s) => s.length < s.max);
-    const growableMiddle = growable.filter((s) => s.middle);
-    const pool = growableMiddle.length > 0 ? growableMiddle : growable;
-    if (pool.length === 0) break;
-    const choice =
-      randomnessFactor > 0 ? rng.pick(pool) : (pool[0] as (typeof pool)[number]);
-    choice.length += phrase;
-  }
-
-  // Everything maxed out and still short: append reprises of middle sections.
-  if (total() < targetBars) {
-    const middles = ordered.filter(
-      (s) => s.position !== "intro" && s.position !== "outro",
-    );
-    const outroAt = layout.findIndex((s) => s.rule.position === "outro");
-    let cursor = 0;
-    guard = 0;
-    while (total() < targetBars && middles.length > 0 && guard++ < 100000) {
-      const base =
-        randomnessFactor > 0 ? rng.pick(middles) : (middles[cursor % middles.length] as SectionRule);
-      cursor++;
-      const { min, max } = normalizeBounds(base, phrase);
-      const remaining = targetBars - total();
-      const length = Math.max(phrase, Math.min(max, remaining));
-      const reprise = { rule: base, length, min, max, middle: true, isReprise: true };
-      if (outroAt >= 0) {
-        layout.splice(layout.length - 1, 0, reprise); // before the outro
+    let probability = n.probability;
+    if (probability !== undefined) {
+      const ghost = n.velocity < 60;
+      if (!ghost) {
+        if (hash01(seed, role, barInPhrase, step, n.pitch) >= probability) continue;
+        probability = undefined;
       } else {
-        layout.push(reprise);
+        probability = Math.max(probability, 0.8);
       }
     }
-  }
 
-  return layout.map((s) => ({ rule: s.rule, length: s.length, isReprise: s.isReprise }));
+    const arc = 0.95 + 0.1 * (barInPhrase / 7) ** 2 + (barInPhrase === 0 && step === 0 ? 0.05 : 0);
+    const habitVel = habit ? (habit.velocity[step] ?? 0) : 0;
+    const velocity = Math.max(1, Math.min(127, Math.round(n.velocity * arc + habitVel + rng.range(-2, 2))));
+    const habitTime = habit ? (habit.timing[step] ?? 0) : 0;
+    const startTime = Math.max(0, n.startTime + late + habitTime + (jitter ? rng.range(-jitter, jitter) : 0));
+
+    const { probability: _drop, ...rest } = n;
+    out.push({
+      ...rest,
+      startTime: Math.round(startTime * 1000) / 1000,
+      velocity,
+      ...(probability !== undefined ? { probability } : {}),
+    });
+  }
+  return out;
+}
+
+function clampToClip(notes: Note[], lengthBars: number): Note[] {
+  const end = lengthBars * BEATS_PER_BAR;
+  return notes
+    .filter((n) => n.startTime >= 0 && n.startTime < end)
+    .map((n) => (n.startTime + n.duration > end ? { ...n, duration: Math.max(0.05, end - n.startTime) } : n))
+    .sort((a, b) => a.startTime - b.startTime || a.pitch - b.pitch);
+}
+
+/** Frequency bands a section's notes cover (drums by role, tonal parts by pitch). */
+export function bandsCovered(clips: ClipSpec[], tracks: TrackSpec[], section: GeneratedSection): Set<Band> {
+  const roleOf = new Map(tracks.map((t) => [t.name, t.role]));
+  const bands = new Set<Band>();
+  for (const c of clips) {
+    if (c.startBar !== section.startBar || c.notes.length === 0) continue;
+    const role = roleOf.get(c.trackName);
+    if (!role || role === "guide" || role === "fx") continue;
+    if (role === "kick" || role === "drums" || role === "hats" || role === "chops") {
+      bands.add(ROLE_BAND[role]);
+      continue;
+    }
+    for (const n of c.notes) bands.add(n.pitch < 48 ? "low" : n.pitch < 72 ? "mid" : "high");
+  }
+  return bands;
+}
+
+function shortTrack(name: string): string {
+  return name.includes("·") ? (name.split("·")[1] as string).trim() : name;
+}
+
+function durationLabel(bars: number, bpm: number): string {
+  const seconds = Math.round((bars * BEATS_PER_BAR * 60) / bpm);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 export function generateSet(params: TapelineParams): GeneratedSet {
-  const template = getTemplate(params.genreId);
-  const seed = resolveSeed(params);
+  const seed = params.seed.trim() || "5am33r";
   const rng = new SeededRandom(seed);
+  const mode: Mode = params.mode ?? (rng.fork("mode").chance(0.5) ? "calm" : "banger");
+  const profile = profileFor(mode);
 
-  const phrase = params.phraseLengthBars;
-  const randomnessFactor = clamp(params.randomness, 0, 100) / 100;
-  const recipe = chooseArrangementRecipe(template, rng, randomnessFactor);
-  const roster = selectTrackRoster(template, recipe, rng, randomnessFactor);
-  const musicalRoster = roster.filter(
-    (track) => track.role !== "timer" && track.role !== "guide",
-  );
-  const behaviorByTrack = new Map(roster.map((track) => [track.name, track.behavior]));
-  const selectedRoles = new Set(musicalRoster.map((track) => track.role));
-
-  // BPM is clamped into the genre range and never randomized outside it.
-  const [bpmMin, bpmMax] = template.bpmRange;
-  const bpm = clamp(Math.round(params.bpm), bpmMin, bpmMax);
-
-  const durationSeconds = params.durationSeconds ?? randomDurationSeconds(rng);
-
-  // Target total bars from duration in seconds (4/4 assumed). Floor so the
-  // arrangement never rounds up beyond the chosen/generated time.
-  const rawBars = (durationSeconds * bpm) / (60 * BEATS_PER_BAR);
-  const targetBars = Math.max(phrase, Math.floor(rawBars / phrase) * phrase);
-
-  const ordered = orderSections(template, rng, randomnessFactor);
-  const laidOut = layoutSections(ordered, phrase, targetBars, rng, randomnessFactor);
-
-  // --- Tracks (skip the dedicated guide lanes here; they are well-known) -----
-  const tracks: GeneratedTrack[] = roster.map((t) => ({
-    name: t.name,
-    role: t.role,
-    behavior: t.behavior,
-  }));
-
-  // Density probabilities. With randomness 0 we emit only the minimal skeleton
-  // (one clip per required role); higher randomness layers more in.
-  const extraRequiredProb = randomnessFactor > 0 ? clamp(0.4 + 0.4 * randomnessFactor, 0, 1) : 0;
-  const allowedExtraProb = randomnessFactor > 0 ? clamp(0.25 + 0.5 * randomnessFactor, 0, 1) : 0;
-
-  const sections: GeneratedSection[] = [];
-  const clips: GeneratedClip[] = [];
-  const timerEvents: TimerEvent[] = [];
-  const cueMarkers: CueMarker[] = [];
-  const surpriseEvents: GeneratedSurpriseEvent[] = [];
-  // Live keys cue points by time; never create two at the same bar.
-  const usedCueBars = new Set<number>();
-  const usedSurpriseTypes = new Set<string>();
-  const addCueMarker = (bar: number, name: string): void => {
-    if (usedCueBars.has(bar)) return;
-    usedCueBars.add(bar);
-    cueMarkers.push({ bar, name });
-  };
-
-  // Track-name occurrence counts so reprises don't collide visually.
-  let startBar = 0;
-  laidOut.forEach((item, idx) => {
-    const sectionIndex = idx;
-    const number = idx + 1;
-    const len = item.length;
-    const phase = classifyRecipePhase(item.rule, idx, laidOut.length);
-    const densityCap = recipe.densityCaps[phase];
-    const baseName = item.isReprise ? `${item.rule.name} (reprise)` : item.rule.name;
-    const clipBaseName = `${pad2(number)} ${baseName.toUpperCase()} - ${len} bars`;
-
-    // Allowed/required roles for this section, with the union enforced so
-    // required roles are always considered allowed.
-    const allowed = new Set<TrackRole>([
-      ...item.rule.requiredElements,
-      ...item.rule.allowedElements,
-    ]);
-    const required = new Set<TrackRole>(item.rule.requiredElements);
-
-    for (const role of [...allowed]) {
-      if (!selectedRoles.has(role)) allowed.delete(role);
-    }
-    for (const role of [...required]) {
-      if (!selectedRoles.has(role)) required.delete(role);
-    }
-
-    // 5am33r safety rule: bass must never appear in the opening section.
-    if (template.id === "5am33r" && sectionIndex === 0) {
-      allowed.delete("bass");
-      required.delete("bass");
-    }
-
-    const sectionStartRatio = targetBars > 0 ? startBar / targetBars : 0;
-    if (sectionStartRatio < recipe.bassEntryRatio) {
-      allowed.delete("bass");
-      required.delete("bass");
-    }
-
-    // Section-boundary locator first, so it owns this bar if a timer event
-    // happens to coincide with the section start.
-    addCueMarker(startBar, `${pad2(number)} ${baseName.toUpperCase()}`);
-
-    const addSurprise = (
-      type: (typeof recipe.surpriseTypes)[number],
-      name: string,
-      offsetBars: number,
-    ): void => {
-      if (usedSurpriseTypes.has(type)) return;
-      if (randomnessFactor === 0 || !recipe.surpriseTypes.includes(type)) return;
-      const bar = startBar + clamp(offsetBars, 0, Math.max(0, len - 1));
-      const label = `SURPRISE: ${name}`;
-      surpriseEvents.push({ type, name, bar, sectionIndex });
-      timerEvents.push({
-        trackName: TRANSITION_TIMER_TRACK,
-        bar,
-        instruction: label,
-        sectionIndex,
-      });
-      addCueMarker(bar, label);
-      usedSurpriseTypes.add(type);
-    };
-
-    if (phase === "breakdown" && rng.chance(0.25 + randomnessFactor * 0.5)) {
-      addSurprise("texture-bridge", "texture-only bridge", 0);
-    }
-    if (phase === "breakdown" && rng.chance(0.2 + randomnessFactor * 0.45)) {
-      addSurprise("false-drop", "false drop into stripped section", 0);
-    }
-    if ((phase === "middle" || phase === "peak") && rng.chance(0.15 + randomnessFactor * 0.35)) {
-      addSurprise("sudden-mute", "one-bar sudden mute", Math.max(0, len - 2));
-    }
-    if (phase === "peak" && rng.chance(0.25 + randomnessFactor * 0.45)) {
-      addSurprise("hook-reprise", "hook reprise", 0);
-    }
-    if (
-      recipe.surpriseTypes.includes("bass-withheld") &&
-      !usedSurpriseTypes.has("bass-withheld") &&
-      sectionStartRatio < recipe.bassEntryRatio
-    ) {
-      addSurprise("bass-withheld", "bass withheld for later arrival", 0);
-    }
-
-    const satisfied = new Set<TrackRole>();
-    const activeRoles = new Set<TrackRole>();
-
-    for (const track of musicalRoster) {
-      if (track.role === "timer" || track.role === "guide") continue;
-      if (!allowed.has(track.role)) continue;
-
-      const isPrimaryRequired = required.has(track.role) && !satisfied.has(track.role);
-      let include = false;
-      if (isPrimaryRequired) {
-        include = true;
-        satisfied.add(track.role);
-      } else if (randomnessFactor > 0) {
-        const prob = required.has(track.role) ? extraRequiredProb : allowedExtraProb;
-        // Optional tracks are a touch less likely than non-optional ones.
-        const behavior = behaviorByTrack.get(track.name);
-        const behaviorBoost =
-          behavior === "anchor" || behavior === "texture-bed" || behavior === "drop-impact"
-            ? 0.12
-            : 0;
-        include = rng.chance(track.optional ? prob * 0.8 + behaviorBoost : prob + behaviorBoost);
-      }
-
-      if (include && (isPrimaryRequired || activeRoles.size < densityCap)) {
-        activeRoles.add(track.role);
-        clips.push({
-          trackName: track.name,
-          startBar,
-          lengthBars: len,
-          name: clipBaseName,
-          color: ROLE_COLOR[track.role],
-        });
-      }
-    }
-
-    // SCENE NOTES guide clip: one per section, spanning the whole section.
-    const moodSuffix = item.rule.mood ? ` | ${item.rule.mood}` : "";
-    clips.push({
-      trackName: SCENE_NOTES_TRACK,
-      startBar,
-      lengthBars: len,
-      name: `${clipBaseName}${moodSuffix}`,
-      color: ROLE_COLOR.guide,
-    });
-
-    // TRANSITION TIMER events. Transition safety logic is never randomized;
-    // only the wording of the "prepare" event is. Events that would fall
-    // outside the section are dropped, so they never exceed the section length.
-    for (const rule of template.transitionRules) {
-      const within = len - rule.offsetFromEndBars; // 0-based bar inside section
-      if (within < 0 || within >= len) continue;
-
-      let instruction = rule.instruction;
-      if (rule.instruction === "prepare transition") {
-        const words = recipe.transitionWords.length > 0 ? recipe.transitionWords : TRANSITION_WORDS;
-        const word =
-          randomnessFactor > 0 ? rng.pick(words) : (words[0] as string);
-        instruction = `prepare transition (${word})`;
-      }
-
-      const absoluteBar = startBar + within;
-      const barLabel = within + 1; // 1-based, as in "BAR 09"
-      const text = `BAR ${pad2(barLabel)}: ${instruction}`;
-
-      timerEvents.push({
-        trackName: TRANSITION_TIMER_TRACK,
-        bar: absoluteBar,
-        instruction: text,
-        sectionIndex,
-      });
-      addCueMarker(absoluteBar, text);
-    }
-
-    sections.push({
-      index: sectionIndex,
-      name: baseName,
-      startBar,
-      lengthBars: len,
-      ...(item.rule.mood ? { mood: item.rule.mood } : {}),
-      activeRoles: [...activeRoles],
-      recipePhase: phase,
-    });
-
-    startBar += len;
+  const key = resolveKey(rng.fork("key"), params.liveScale, params.key);
+  const harmonyRng = rng.fork("harmony");
+  const progression = chooseProgression(key, harmonyRng);
+  const reharm = reharmonise(key, progression);
+  const liberties = chooseLiberties(rng.fork("liberties"), profile);
+  const bpmChoices = Object.keys(profile.bpmWeights).map(Number);
+  const randomBpm = rng.fork("bpm").weighted(bpmChoices, (b) => profile.bpmWeights[b] ?? 1);
+  const bpm = params.bpm !== undefined && Number.isFinite(params.bpm)
+    ? Math.round(Math.max(60, Math.min(200, params.bpm)) * 10) / 10
+    : randomBpm;
+  const journey = chooseJourney(rng.fork("journey"), profile);
+  const laid: LaidOutSection[] = layoutJourney(journey, rng.fork("layout"), {
+    climaxAt: liberties.climaxAt,
+    intro: liberties.intro,
+    outro: liberties.outro,
   });
 
-  const totalBars = startBar;
+  // --- The band: what this track is made of. Nothing is guaranteed. --------
+  const bandRng = rng.fork("band");
+  const band = new Set<Role>();
+  for (const [role, odds] of Object.entries(profile.bandOdds)) {
+    if (bandRng.chance(odds as number)) band.add(role as Role);
+  }
+  // Not a rule, just not an empty track: at least three things playing.
+  for (const fallback of ["kick", "motif", "texture", "bass", "chords"] as Role[]) {
+    if ([...band].filter((r) => MUSICAL_ROLES.includes(r)).length >= 3) break;
+    band.add(fallback);
+  }
+  for (const s of laid) {
+    const phase = s.blueprint.phase;
+    if (!liberties.kickInBuilds && phase === "build") s.roles = s.roles.filter((r) => r !== "kick");
+    if (!s.roles.includes("bass")) {
+      if (liberties.bassEntry === "start" && (phase !== "breakdown" || bandRng.chance(0.4))) s.roles.push("bass");
+      if (liberties.bassEntry === "early" && phase === "build") {
+        s.roles.push("bass");
+        s.enters = { ...(s.enters ?? {}), bass: 0.5 };
+      }
+    }
+    // Bangers keep the vocal chops going through every groove and peak.
+    if (mode === "banger" && (phase === "groove" || phase === "peak") && !s.roles.includes("chops")) s.roles.push("chops");
+    s.roles = s.roles.filter((r) => band.has(r));
+    if (liberties.fillSpectrum && band.has("texture")) {
+      const r = new Set(s.roles);
+      const noHighs = !r.has("hats") && !r.has("air");
+      const noMids = !r.has("chords") && !r.has("acid") && !r.has("drums");
+      if (!r.has("texture") && (noHighs || noMids)) s.roles.push("texture");
+    }
+  }
 
-  const summary: SummaryReport = {
-    genreName: template.name,
-    recipeName: recipe.name,
-    bpm,
-    phraseLengthBars: phrase,
-    totalBars,
-    durationSeconds,
-    activeTrackRoster: tracks.map((track) => track.name),
-    surpriseEvents: surpriseEvents.map((event) => `${event.name} @ bar ${event.bar + 1}`),
-    energyCurve: params.energyCurve,
-    randomness: params.randomness,
-    seed,
-    trackCount: tracks.length,
-    sectionCount: sections.length,
-    clipCount: clips.length,
-    timerEventCount: timerEvents.length,
-    cueMarkerCount: cueMarkers.length,
-    sections: sections.map((s) => ({
-      name: s.name,
+  const moves = scheduleMoves(laid, journey, rng.fork("moves"), liberties);
+  const automation: AutomationMove[] = planAutomation(laid, moves, rng.fork("automation"), band);
+  const style: Style = chooseStyle(rng.fork("style"), liberties.peakFourFloor, profile);
+  const partsRng = rng.fork("parts");
+  const humanRng = rng.fork("humanize");
+
+  // Only the band gets tracks. Instruments rotate, sends vary a little.
+  const instrumentRng = rng.fork("instruments");
+  let tracks: TrackSpec[] = TRACKS.filter((t) => t.role === "guide" || band.has(t.role)).map((t) => {
+    // A sub needs a clean sine (Operator's default); a mid bassline wants grit.
+    const pool = t.role === "bass"
+      ? (style.bassRegister === "sub" ? ["Operator"] : ["Drift", "Analog", "Wavetable"])
+      : INSTRUMENT_POOLS[t.role];
+    const devices = pool && t.devices.length > 0 ? [instrumentRng.pick(pool), ...t.devices.slice(1)] : t.devices;
+    const nudge = (v: number): number => Math.round(Math.max(0, Math.min(1, v + instrumentRng.range(-0.05, 0.05))) * 100) / 100;
+    return { ...t, devices, ...(t.sends ? { sends: [nudge(t.sends[0]), nudge(t.sends[1])] as [number, number] } : {}) };
+  });
+
+  // Borrowed chords (0-2): 4 bars each. Their favourite spot is the end of
+  // "Held Breath", but they can land in any section.
+  const borrowRng = rng.fork("borrow");
+  const borrowWindows = new Map<number, BorrowWindow & { label: string; bar: number }>();
+  const borrowCandidates = laid
+    .map((s, i) => ({ s, i }))
+    .filter(({ s }) => s.lengthBars >= 8 && s.blueprint.phase !== "intro");
+  const held = borrowCandidates.filter(({ s }) => s.blueprint.id === "held-breath");
+  const others = borrowRng.shuffle(borrowCandidates.filter(({ s }) => s.blueprint.id !== "held-breath"));
+  const borrowOrder = borrowRng.chance(0.7) ? [...held, ...others] : borrowRng.shuffle([...held, ...others]);
+  for (const { s, i } of borrowOrder.slice(0, liberties.borrowedChords)) {
+    const chord = borrowedChord(key, borrowRng);
+    if (!chord) continue;
+    const fromBar = s.blueprint.id === "held-breath"
+      ? s.lengthBars - 4
+      : 4 * borrowRng.nextInt(1, Math.floor(s.lengthBars / 4) - 1);
+    borrowWindows.set(i, {
+      fromBar,
+      toBar: fromBar + 4,
+      pcs: chord.pcs,
+      rootPc: chord.rootPc,
+      label: chord.label,
+      bar: s.startBar + fromBar,
+    });
+  }
+
+  const totalBars = laid.reduce((sum, s) => sum + s.lengthBars, 0);
+  const sections: GeneratedSection[] = laid.map((s, index) => ({
+    index,
+    id: s.blueprint.id,
+    name: s.name,
+    phase: s.blueprint.phase,
+    startBar: s.startBar,
+    lengthBars: s.lengthBars,
+    mood: s.mood,
+    intensity: s.blueprint.intensity,
+    roles: s.roles,
+  }));
+
+  const clips: ClipSpec[] = [];
+  const contextFor = (s: LaidOutSection, sectionMoves: Move[], r: SeededRandom, borrow?: BorrowWindow): PartContext => ({
+    loopEnding: liberties.loopBackEnding,
+    key,
+    phase: s.blueprint.phase,
+    sectionId: s.blueprint.id,
+    startBar: s.startBar,
+    lengthBars: s.lengthBars,
+    intensity: Math.min(1, s.blueprint.intensity * profile.intensityScale),
+    progression: s.blueprint.phase === "breakdown" && liberties.reharmBreakdowns ? reharm : progression,
+    mainProgression: progression,
+    moves: sectionMoves,
+    style,
+    rng: r,
+    ...(borrow ? { borrow } : {}),
+  });
+
+  // --- Music ---------------------------------------------------------------
+  laid.forEach((s, index) => {
+    const ctx = contextFor(s, moves, partsRng.fork(`section-${index}`), borrowWindows.get(index));
+    const label = `${pad2(index + 1)} ${s.name.toUpperCase()}`;
+    for (const role of MUSICAL_ROLES) {
+      if (!s.roles.includes(role)) continue;
+      const gen = PART_GENERATORS[role];
+      if (!gen) continue;
+      let notes = gen({ ...ctx, rng: ctx.rng.fork(role) });
+      const enterBar = Math.round((s.enters?.[role] ?? s.blueprint.enters?.[role] ?? 0) * s.lengthBars);
+      if (enterBar > 0) notes = notes.filter((n) => n.startTime >= enterBar * BEATS_PER_BAR);
+      const exitFraction = s.blueprint.exits?.[role];
+      if (exitFraction !== undefined) {
+        const exitBeat = Math.round(exitFraction * s.lengthBars) * BEATS_PER_BAR;
+        notes = notes.filter((n) => n.startTime < exitBeat).map((n) =>
+          n.startTime + n.duration > exitBeat ? { ...n, duration: exitBeat - n.startTime } : n);
+      }
+      notes = humanize(notes, role, style, s.startBar, s.startBar, seed, humanRng.fork(`${index}-${role}`));
+      notes = clampToClip(applyMutes(notes, role, s.startBar, moves), s.lengthBars);
+      if (notes.length === 0) continue;
+      const track = trackFor(role);
+      clips.push({ trackName: track.name, startBar: s.startBar, lengthBars: s.lengthBars, name: label, color: track.color, notes });
+    }
+  });
+
+  // --- FX events: risers, impacts, swells, tape stops -----------------------
+  const fxTrack = trackFor("fx");
+  let fxFreeAt = 0;
+  for (const m of band.has("fx") ? moves : []) {
+    const pitch = FX_PAD[m.kind];
+    if (pitch === undefined || m.bar < fxFreeAt) continue;
+    const lengthBars = Math.max(1, m.bars);
+    clips.push({
+      trackName: fxTrack.name,
+      startBar: m.bar,
+      lengthBars,
+      name: m.label.toUpperCase(),
+      color: fxTrack.color,
+      // Risers stop one beat early so the silence gap before the drop stays silent.
+      notes: [{ pitch, startTime: 0, duration: lengthBars * BEATS_PER_BAR - (m.kind === "riser" ? 1 : 0.05), velocity: 110 }],
+    });
+    fxFreeAt = m.bar + lengthBars;
+  }
+
+  // --- Guide lanes ----------------------------------------------------------
+  const guideColor = (lane: string): number => (tracks.find((t) => t.name === lane) as TrackSpec).color;
+
+  sections.forEach((s, i) => {
+    const start = i === 0 ? "START HERE -> read the 5 top lanes · " : "";
+    const star = s.id === "moment" ? " ★" : "";
+    clips.push({
+      trackName: LANE_SECTIONS,
       startBar: s.startBar,
       lengthBars: s.lengthBars,
-    })),
+      name: `${start}${pad2(i + 1)} ${s.name.toUpperCase()}${star} · ${s.mood} · ${s.lengthBars} bars`,
+      color: guideColor(LANE_SECTIONS),
+      notes: [],
+    });
+    clips.push({
+      trackName: LANE_MIX,
+      startBar: s.startBar,
+      lengthBars: s.lengthBars,
+      name: mixNote(laid[i] as LaidOutSection),
+      color: guideColor(LANE_MIX),
+      notes: [],
+    });
+  });
+
+  // MOVES lane: one clip per start bar, running until the next move starts.
+  const moveBars = [...new Set(moves.map((m) => m.bar))].sort((a, b) => a - b);
+  moveBars.forEach((bar, i) => {
+    const here = moves.filter((m) => m.bar === bar);
+    const nextBar = moveBars[i + 1] ?? totalBars;
+    const lengthBars = Math.max(1, Math.min(nextBar, bar + Math.max(...here.map((m) => m.bars))) - bar);
+    clips.push({
+      trackName: LANE_MOVES,
+      startBar: bar,
+      lengthBars,
+      name: here.map((m) => `${m.label} (${m.influence})`).join(" + "),
+      color: guideColor(LANE_MOVES),
+      notes: [],
+    });
+  });
+
+  const lanes = [LANE_AUTOMATION, LANE_AUTOMATION_2];
+  const packed = packLanes(automation, lanes.length);
+  for (const { lane, item } of packed) {
+    clips.push({
+      trackName: lanes[lane] as string,
+      startBar: item.startBar,
+      lengthBars: item.lengthBars,
+      name: `${shortTrack(item.trackName)} › ${item.target}: ${item.shape}`,
+      color: guideColor(LANE_AUTOMATION),
+      notes: [],
+    });
+  }
+  const placedAutomation = packed.map((p) => p.item);
+
+  // Auto Filter only where an automation note actually needs one.
+  tracks = tracks.map((t) =>
+    placedAutomation.some((a) => a.trackName === t.name && a.target.includes("Auto Filter"))
+      ? { ...t, devices: [...t.devices, "Auto Filter"] }
+      : t,
+  );
+
+  // --- Locators ---------------------------------------------------------------
+  const cueMarkers: CueMarker[] = sections.map((s, i) => ({
+    bar: s.startBar,
+    name: `${pad2(i + 1)} ${s.name.toUpperCase()}${s.id === "moment" ? " ★" : ""}`,
+  }));
+  for (const m of moves) {
+    if (m.label === "the real drop" && !cueMarkers.some((c) => c.bar === m.bar)) {
+      cueMarkers.push({ bar: m.bar, name: "THE REAL DROP" });
+    }
+  }
+  for (const w of borrowWindows.values()) {
+    if (!cueMarkers.some((c) => c.bar === w.bar)) cueMarkers.push({ bar: w.bar, name: `BORROWED CHORD: ${w.label}` });
+  }
+  cueMarkers.sort((a, b) => a.bar - b.bar);
+
+  // --- JAM scene: 16 bars of everything, looping in Session view --------------
+  const jamSection: LaidOutSection = {
+    blueprint: {
+      id: "jam",
+      name: "Jam",
+      phase: "groove",
+      lengths: [16],
+      mood: "jam",
+      intensity: 0.8,
+      roles: MUSICAL_ROLES.filter((r) => band.has(r)),
+    },
+    name: "Jam",
+    mood: "jam",
+    startBar: 0,
+    lengthBars: 16,
+    roles: MUSICAL_ROLES.filter((r) => band.has(r)),
   };
+  const jamCtx = contextFor(jamSection, [], partsRng.fork("jam"));
+  const jamClips: JamClip[] = [];
+  for (const role of MUSICAL_ROLES.filter((r) => band.has(r))) {
+    const gen = PART_GENERATORS[role];
+    if (!gen) continue;
+    const raw = gen({ ...jamCtx, rng: jamCtx.rng.fork(role) });
+    const notes = clampToClip(humanize(raw, role, style, 0, 0, seed, humanRng.fork(`jam-${role}`)), 16);
+    const track = trackFor(role);
+    jamClips.push({ trackName: track.name, lengthBars: 16, name: "JAM · 16 bar loop", color: track.color, notes });
+  }
+
+  // --- Summary ------------------------------------------------------------
+  const moment = sections.find((s) => s.id === "moment") as GeneratedSection;
+  const influenceCounts = new Map<Influence, number>();
+  for (const m of moves) influenceCounts.set(m.influence, (influenceCounts.get(m.influence) ?? 0) + 1);
 
   return {
-    genreId: template.id,
+    seed,
+    mode,
     bpm,
-    phraseLengthBars: phrase,
+    key,
+    journeyId: journey.id,
     totalBars,
     tracks,
     sections,
     clips,
-    timerEvents,
+    moves,
+    automation: placedAutomation,
     cueMarkers,
-    surpriseEvents,
-    summary,
+    jam: { sceneName: `JAM · ${key.label} · ${bpm} BPM`, clips: jamClips },
+    progression,
+    band: [...band],
+    liberties,
+    styleLabel: [
+      `${style.kickName} kick`,
+      `${style.bass} ${style.bassRegister === "mid" ? "mid-range bassline" : "sub bass"}`,
+      `${style.chords} keys in ${style.voicing} voicings`,
+      `${style.acid.length}-step acid`,
+      `${style.percCycle.length}-step perc`,
+      ...(band.has("chops") ? [style.chopStyle === "pad" ? "vocal pads" : "rhythmic vocal chops"] : []),
+    ].join(" · "),
+    palette: tracks
+      .filter((t) => INSTRUMENT_POOLS[t.role] && t.devices[0])
+      .map((t) => `${shortTrack(t.name)}: ${t.devices[0]}`)
+      .join(" · "),
+    summary: {
+      seed,
+      modeName: profile.name,
+      journeyName: journey.name,
+      journeyDescription: journey.description,
+      bpm,
+      keyLabel: key.label,
+      keyFromLive: key.fromLive,
+      totalBars,
+      durationLabel: durationLabel(totalBars, bpm),
+      momentBar: moment.startBar,
+      momentRatio: Math.round((moment.startBar / totalBars) * 1000) / 1000,
+      borrowedChords: [...borrowWindows.values()].map((w) => ({ label: w.label, bar: w.bar })).sort((a, b) => a.bar - b.bar),
+      libertiesTaken: describeLiberties(liberties),
+      movesCount: moves.length,
+      automationCount: placedAutomation.length,
+      influences: [...influenceCounts.entries()]
+        .map(([influence, count]) => ({ influence, moves: count }))
+        .sort((a, b) => b.moves - a.moves),
+      todos: tracks.filter((t) => t.todo).map((t) => ({ track: t.name, todo: t.todo as string })),
+      sections: sections.map((s) => ({ name: s.name, startBar: s.startBar, lengthBars: s.lengthBars, mood: s.mood })),
+    },
   };
 }
+
+export { GOLDEN };

@@ -42,7 +42,7 @@ export function activate(activation: ActivationContext) {
   `ClipSlotSelection`, `AudioTrack.ArrangementSelection`,
   `MidiTrack.ArrangementSelection`.
 - Tapeline registers on the **`MidiTrack`** and **`AudioTrack`** scopes with
-  title "Tapeline: Generate Live Set Template", so the action appears when
+  title "Tapeline: Generate 5am33r Track", so the action appears when
   right-clicking any track header. The command callback receives the track's
   `Handle` as its first arg (unused - we build a whole-set scaffold). There is no
   tempo/transport scope in the SDK.
@@ -54,34 +54,52 @@ export function activate(activation: ActivationContext) {
 - `context.ui.withinProgressDialog(text, { progress }, async (update, signal) => …)`
   shows progress and supports cancellation.
 
-## Generation primitives used
+## Generation primitives used (v0.2.0)
 
-- `song.tempo` (settable) - sets BPM.
-- `song.createMidiTrack()` - one MIDI track per template track. (Empty clips
-  require MIDI tracks; audio clips need a file, and Tapeline never creates
-  audio.)
-- `MidiTrack.createMidiClip(startTimeBeats, durationBeats)` - arrangement clips.
-- `clip.name`, `clip.color` (number), `clip.muted`, looping props.
-- `song.createCuePoint(timeBeats)` + `cuePoint.name` - arrangement locators,
-  used for section boundaries and mirrored transition markers.
-- `context.withinTransaction(fn)` - groups mutations into one undo step. The
-  callback is synchronous but may return a promise (e.g. `Promise.all([...])`)
-  that is awaited outside.
+- `song.tempo` (settable).
+- `song.createMidiTrack()` / `song.createAudioTrack()`, which insert after the
+  selected track. The adapter probes the insert order with two throwaway
+  tracks (`song.deleteTrack`), then creates in the order that comes out right.
+- `track.insertDevice(name, index)`: built-in Live devices only (no
+  third-party plug-ins). Each call is wrapped in try/catch, and failures are
+  reported in the summary.
+- `track.mixer.panning.setValue(-1..1)`.
+- `MidiTrack.createMidiClip(startBeats, durationBeats)`, then `clip.name`,
+  `clip.color` and `clip.notes = NoteDescription[]`. `NoteDescription`
+  supports `probability`, `velocityDeviation` and `releaseVelocity`;
+  Tapeline uses the first two so loops change on every pass.
+- `song.createScene(-1)` + `track.clipSlots[i].createMidiClip(lengthBeats)` +
+  `clip.looping = true` for the Session-view JAM scene.
+- `song.scaleMode`, `song.rootNote`, `song.scaleIntervals` and
+  `song.scaleName` (root and intervals arrive as bigint in the raw module,
+  so they're converted with `Number()`).
+- `song.createCuePoint(timeBeats)` + `cuePoint.name`.
+- `context.withinTransaction(fn)`, so a whole run is one undo step.
 
-## Intelligent arrangement layer
+Not available in SDK 1.0.0-beta.0, so they're worked around:
 
-- Generation remains local and deterministic. The same params + seed choose the
-  same arrangement recipe, track roster, surprise events, section order, and clip
-  density.
-- `arrangementRecipes.ts` defines reusable recipes such as Slow Burn, False
-  Drop, Late Bass Arrival, Club Tool, and Breakdown Heavy. Recipes bias density
-  caps, bass-entry timing, transition wording, preferred roles, and surprise
-  types.
-- The generator selects a subset of musical tracks per run while always keeping
-  the `TRANSITION TIMER` and `SCENE NOTES` lanes. It also preserves genre
-  invariants such as 5am33r keeping bass out of the opening section.
-- Surprise events are represented as timer events and cue markers, so they are
-  visible in the Arrangement without needing new Live APIs.
+- creating group tracks (only `track.groupTrack` can be read)
+- writing automation envelopes
+- setting the arrangement loop or time signature
+
+Tapeline writes automation as text clips on two AUTOMATION lanes instead.
+
+## Engine (v0.2.0)
+
+- Pure and deterministic: `generateSet({ seed, liveScale? })`. The extension
+  makes a fresh seed per run, so every run is a different track.
+- `theory.ts`: modes (Dorian, Aeolian, Lydian and Mixolydian, no plain
+  major), four-chord progressions with diminished chords filtered out,
+  voice-leading by least movement, and a breakdown reharmonisation.
+- `arrangementRecipes.ts`: five journeys. Section lengths are brute-forced so
+  The Moment starts near 61.8% of the track.
+- `moves.ts`: moves (at least one per 8 bars, one per 4 in grooves and
+  peaks), structural hits (riser, silence gap, impact, false drop, tape
+  stop), automation notes packed onto two non-overlapping lanes, and mix
+  notes.
+- `parts.ts`: note generators. Moves change the patterns per bar. Muting
+  moves (kick drop, strip-down, false drop, silence gap) are cut out of the
+  notes afterwards in `generator.ts`.
 
 ## Units
 
@@ -118,26 +136,13 @@ the socket even across a Live restart and later runs fail with
 `npm run dev` does this in its `predev` step. If it still times out, fully quit
 and relaunch Live, then run once.
 
-## Open items / TODO (verify against the downloaded SDK and a live Live build)
+## Open items (need a real Live run)
 
-1. **Packaging CLI**: RESOLVED. `@ableton-extensions/cli` is wired as a dev
-   dependency from the vendored tarball
-   (`file:../ableton-extensions-cli-1.0.0-beta.0.tgz`). `npm run package`
-   produces `tapeline-<version>.ablx` (verified: contains `manifest.json`
-   + `dist/extension.js`). `extensions-cli run` is also available for the
-   Extension Host dev loop. The tarball still comes from the Ableton/Centercode
-   SDK download and is not on the public npm registry.
-2. **`clip.color` encoding**: typed as `number`. We pass packed `0xRRGGBB`
-   integers (see `ROLE_COLOR` in `generator.ts`). Verify in Live whether the
-   value is interpreted as packed RGB or a palette index, and adjust the palette
-   if needed.
-3. **Track scope handle**: docs state object scopes deliver the object's handle
-   as the first command arg. `activate()` and both `registerContextMenuAction`
-   calls (MidiTrack + AudioTrack) are verified to run without error via the
-   `extensions-cli run` loop; still confirm in-Live that the menu item shows on a
-   track-header right-click and that whole-set generation from it is the desired
-   UX (Tapeline ignores which track).
-4. **4/4 assumption**: no signature setter exists; confirm acceptable for target
-   sets, or document that users on other meters should adjust.
-5. **Large durations**: long explicit durations at high BPM yield hundreds of bars / clips. This
-   is correct but heavy; confirm performance is acceptable in Live.
+1. Track insert order: check the probe gets it right and the guide lanes end
+   up on top.
+2. `insertDevice` names: check every name in `TRACKS` loads (Meld and Hybrid
+   Reverb are Suite-only; "Chorus-Ensemble" is the Live 12 name).
+3. MIDI clip note times are assumed relative to the clip start.
+4. `clip.color`: packed `0xRRGGBB`; still need to check it's read as RGB.
+5. 4/4 is assumed (the SDK has no time-signature setter).
+6. Performance: about 140 clips and about 10k notes per run.

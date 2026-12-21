@@ -1,94 +1,121 @@
-import { initialize, type ActivationContext } from "@ableton-extensions/sdk";
+import { initialize, type ActivationContext, type ExtensionContext } from "@ableton-extensions/sdk";
 import dialogHtml from "./ui/interface.html";
 import { generateSet } from "./generator.js";
-import { applyToLive } from "./abletonAdapter.js";
-import {
-  type TapelineParams,
-  type EnergyCurve,
-  type PhraseLengthBars,
-  type SummaryReport,
-} from "./types.js";
+import { applyToLive, type ApplyReport } from "./abletonAdapter.js";
+import { type GeneratedSet, type TapelineParams } from "./types.js";
+import { freshSeed } from "./seed.js";
+import { type Mode } from "./modes.js";
+import { buildCueSheetHtml } from "./cueSheet.js";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawn } from "node:child_process";
 
 const COMMAND_ID = "tapeline.generate";
-const MENU_TITLE = "Tapeline: Generate Live Set Template";
+const MENU_TITLE = "Tapeline: Generate 5am33r Track";
+const CUE_COMMAND_ID = "tapeline.cueSheet";
+const CUE_MENU_TITLE = "Tapeline: Cue Sheet Only (no tracks)";
+
+/**
+ * Writes the cue sheet next to the extension's storage and opens it in the
+ * default browser, so it can sit beside Live (dialogs would block Live).
+ */
+function saveAndOpenCueSheet(context: ExtensionContext<"1.0.0">, set: GeneratedSet): { path?: string; opened: boolean } {
+  try {
+    const base = context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir();
+    const dir = join(base, "cue-sheets");
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, `${set.seed}.html`);
+    writeFileSync(path, buildCueSheetHtml(set), "utf8");
+    let opened = false;
+    try {
+      const [cmd, args] = process.platform === "win32"
+        ? ["cmd", ["/c", "start", "", path]]
+        : [process.platform === "darwin" ? "open" : "xdg-open", [path]];
+      spawn(cmd as string, args as string[], { detached: true, stdio: "ignore" }).unref();
+      opened = true;
+    } catch (e) {
+      console.error("[tapeline] could not open the cue sheet", e);
+    }
+    console.log(`[tapeline] cue sheet: ${path}`);
+    return { path, opened };
+  } catch (e) {
+    console.error("[tapeline] could not write the cue sheet", e);
+    return { opened: false };
+  }
+}
 
 function dataUrl(html: string): string {
   return `data:text/html,${encodeURIComponent(html)}`;
 }
 
-/** Validates and normalizes the raw object returned by the parameter dialog. */
-function parseParams(raw: string): TapelineParams | null {
-  let parsed: unknown;
+type DialogChoice = { seed: string; trackMode?: Mode; root?: number; mode?: string; bpm?: number };
+
+/** Dialog returns {seed, root, mode, bpm} (blank = auto) or null when cancelled. */
+function parseDialog(raw: string): DialogChoice | null {
   try {
-    parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== "object") return null;
+    const p = parsed as Record<string, unknown>;
+    const seed = typeof p.seed === "string" && p.seed.trim() ? p.seed.trim() : freshSeed();
+    const root = typeof p.root === "number" && p.root >= 0 && p.root <= 11 ? p.root : undefined;
+    const mode = typeof p.mode === "string" && p.mode ? p.mode : undefined;
+    const bpm = typeof p.bpm === "number" && Number.isFinite(p.bpm) && p.bpm > 0 ? p.bpm : undefined;
+    const trackMode = p.trackMode === "calm" || p.trackMode === "banger" ? p.trackMode : undefined;
+    return {
+      seed,
+      ...(trackMode ? { trackMode } : {}),
+      ...(root !== undefined ? { root } : {}),
+      ...(mode ? { mode } : {}),
+      ...(bpm !== undefined ? { bpm } : {}),
+    };
   } catch {
     return null;
   }
-  if (parsed === null || typeof parsed !== "object") return null;
-
-  const p = parsed as Record<string, unknown>;
-  const genreId = typeof p.genreId === "string" ? p.genreId : "";
-  if (!genreId) return null;
-
-  const durationSecondsRaw = Number(p.durationSeconds);
-  const durationSeconds =
-    Number.isFinite(durationSecondsRaw) && durationSecondsRaw > 0
-      ? durationSecondsRaw
-      : undefined;
-  const phraseLengthBars = (Number(p.phraseLengthBars) || 16) as PhraseLengthBars;
-  const bpm = Number(p.bpm) || 120;
-  const randomness = Math.max(0, Math.min(100, Number(p.randomness) || 0));
-  const energyCurve = (p.energyCurve as EnergyCurve) || "wave";
-  const seed = typeof p.seed === "string" && p.seed.trim() ? p.seed.trim() : undefined;
-
-  return {
-    genreId,
-    ...(durationSeconds !== undefined ? { durationSeconds } : {}),
-    phraseLengthBars,
-    bpm,
-    randomness,
-    energyCurve,
-    ...(seed ? { seed } : {}),
-  };
 }
 
 function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-/** Builds the post-generation summary report dialog. */
-function buildSummaryHtml(summary: SummaryReport): string {
-  const rows = summary.sections
+function buildSummaryHtml(set: GeneratedSet, report: ApplyReport, cue: { path?: string; opened: boolean }): string {
+  const s = set.summary;
+  const rows = s.sections
     .map(
-      (s, i) =>
-        `<tr><td>${String(i + 1).padStart(2, "0")}</td><td>${escapeHtml(
-          s.name,
-        )}</td><td class="num">${s.lengthBars}</td><td class="num">${s.startBar}</td></tr>`,
+      (sec, i) =>
+        `<tr${sec.startBar === s.momentBar ? ' class="moment"' : ""}><td>${String(i + 1).padStart(2, "0")}</td><td>${escapeHtml(sec.name)}</td><td class="num">${sec.startBar + 1}</td><td class="num">${sec.lengthBars}</td><td class="dim">${escapeHtml(sec.mood)}</td></tr>`,
     )
     .join("");
-  const roster = summary.activeTrackRoster.map(escapeHtml).join(", ");
-  const surprises =
-    summary.surpriseEvents.length > 0
-      ? summary.surpriseEvents.map(escapeHtml).join(", ")
-      : "none";
+  const influences = s.influences.map((i) => `${escapeHtml(i.influence)} ${i.moves}`).join(" · ");
+  const todos = s.todos.map((t) => `<li><b>${escapeHtml(t.track)}</b>: ${escapeHtml(t.todo)}</li>`).join("");
+  const returnsNote = report.returns < 2
+    ? `<p class="warn">Your set has ${report.returns} return track(s). Tracks send to return A (reverb) and B (delay), like Live's default set: add those to hear the space.</p>`
+    : "";
+  const bandNames = set.tracks.filter((t) => t.role !== "guide").map((t) => t.name.split("·").pop()?.trim() ?? t.name);
+  const failed = report.failedDevices.length
+    ? `<p class="warn">Live refused these devices (load them by hand): ${report.failedDevices.map(escapeHtml).join(", ")}</p>`
+    : "";
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />
 <style>
-:root{--bg:hsl(0,0%,21%);--fg:hsl(0,0%,71%);--dim:hsl(0,0%,41%);--line:hsl(0,0%,12%);--accent:hsl(31,100%,67%)}
+:root{--bg:hsl(0,0%,21%);--fg:hsl(0,0%,71%);--dim:hsl(0,0%,45%);--line:hsl(0,0%,12%);--accent:hsl(31,100%,67%)}
 *{box-sizing:border-box;margin:0}
-html{background:var(--bg);color:var(--fg);font-family:"AbletonSansSmall",sans-serif;font-size:11.5px}
-body{padding:1.25em;display:flex;flex-direction:column;gap:.7em;height:100%;overflow:auto}
+html{background:var(--bg);color:var(--fg);font-family:"AbletonSansSmall",sans-serif;font-size:11.5px;height:100%}
+body{padding:1.2em;display:flex;flex-direction:column;gap:.75em;height:100%;overflow:auto}
 h1{color:#fff;font-size:1.3rem}
+h2{color:#fff;font-size:1rem;margin-top:.2em}
 .meta{display:grid;grid-template-columns:1fr 1fr;gap:.2em .8em}
-.meta div span{color:var(--dim)}
-table{width:100%;border-collapse:collapse;font-size:1rem}
-th,td{text-align:left;padding:.2em .3em;border-bottom:1px solid var(--line)}
+.meta span{color:var(--dim)}
+.seed{user-select:all;color:var(--accent);font-weight:700}
+ul{padding-left:1.2em;display:flex;flex-direction:column;gap:.15em}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.18em .3em;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--dim);font-weight:500}
 .num{text-align:right;font-variant-numeric:tabular-nums}
-.buttons{display:flex;justify-content:flex-end;margin-top:.4em}
+.dim{color:var(--dim)}
+tr.moment td{color:var(--accent)}
+.warn{color:hsl(0,80%,70%)}
+.buttons{display:flex;justify-content:flex-end}
 button{background:hsl(0,0%,16%);color:var(--fg);border:1px solid hsl(0,0%,7%);height:24px;padding:0 1.2em;border-radius:12px;cursor:pointer}
 button:active{color:hsl(0,0%,7%);background:var(--accent)}
 </style>
@@ -98,64 +125,105 @@ if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.l
 else if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage(m);}
 document.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key==="Escape")done();});
 </script></head><body>
-<h1>Tapeline - done</h1>
+<h1>Tapeline · ${escapeHtml(s.modeName)} · ${escapeHtml(s.journeyName)}</h1>
+<p class="dim">${escapeHtml(s.journeyDescription)}</p>
 <div class="meta">
-<div><span>Genre</span> ${escapeHtml(summary.genreName)}</div>
-<div><span>Recipe</span> ${escapeHtml(summary.recipeName)}</div>
-<div><span>Tempo</span> ${summary.bpm} BPM</div>
-<div><span>Duration</span> ${summary.durationSeconds} sec</div>
-<div><span>Total</span> ${summary.totalBars} bars</div>
-<div><span>Phrase</span> ${summary.phraseLengthBars} bars</div>
-<div><span>Energy</span> ${escapeHtml(summary.energyCurve)}</div>
-<div><span>Randomness</span> ${summary.randomness} / 100</div>
-<div><span>Seed</span> ${escapeHtml(summary.seed)}</div>
-<div><span>Tracks</span> ${summary.trackCount}</div>
-<div><span>Clips</span> ${summary.clipCount}</div>
-<div><span>Timers</span> ${summary.timerEventCount}</div>
-<div><span>Locators</span> ${summary.cueMarkerCount}</div>
-<div><span>Roster</span> ${roster}</div>
-<div><span>Surprises</span> ${surprises}</div>
+<div><span>Key</span> ${escapeHtml(s.keyLabel)}${s.keyFromLive ? " (from Live's scale)" : ""}</div>
+<div><span>Tempo</span> ${s.bpm} BPM</div>
+<div><span>Length</span> ${s.totalBars} bars · ${escapeHtml(s.durationLabel)}</div>
+<div><span>The Moment</span> bar ${s.momentBar + 1} (${Math.round(s.momentRatio * 100)}% in)</div>
+<div><span>Moves</span> ${s.movesCount} · <span>Automation notes</span> ${s.automationCount}</div>
+<div><span>Seed</span> <span class="seed">${escapeHtml(s.seed)}</span></div>
+<div><span>Borrowed chords</span> ${s.borrowedChords.length ? s.borrowedChords.map((b) => `${escapeHtml(b.label)} at bar ${b.bar + 1}`).join(", ") : "none"}</div>
+<div><span>Groove</span> ${escapeHtml(set.styleLabel)}</div>
+<div><span>Instruments</span> ${escapeHtml(set.palette)}</div>
+<div><span>The band</span> ${escapeHtml(bandNames.join(", "))}</div>
 </div>
+<h2>Rules this one broke</h2>
+<p>${s.libertiesTaken.length ? s.libertiesTaken.map(escapeHtml).join(" · ") : "none, it played it straight this time"}</p>
+<h2>How to read it</h2>
+<ul>
+<li><b>SECTIONS</b>: where you are and the feeling to aim for.</li>
+<li><b>MOVES</b>: what changes right now. Most of them are already in the notes.</li>
+<li><b>AUTOMATION / AUTOMATION 2</b>: what to draw, on which track and device.</li>
+<li><b>MIX NOTES</b>: mix moves for that section.</li>
+<li><b>Session view</b>: the JAM scene loops 16 bars of everything. Jam first, then arrange.</li>
+<li>Track families share a colour: select DRUMS / LOW / MID / HIGH and press Cmd+G to group.</li>
+<li>Space is shared: every track sends to return A (reverb) and B (delay). Auto Filter is only on tracks with a filter note.</li>
+</ul>
+<h2>Still yours to drop in</h2>
+<ul>${todos}</ul>
+${failed}
+${returnsNote}
+${cue.path ? `<p><b>Cue sheet</b>${cue.opened ? " opened in your browser" : ""}: <span class="seed">${escapeHtml(cue.path)}</span></p>` : ""}
+<h2>Borrowed techniques</h2>
+<p>${influences}</p>
 <table>
-<thead><tr><th>#</th><th>Section</th><th class="num">Bars</th><th class="num">Start</th></tr></thead>
+<thead><tr><th>#</th><th>Section</th><th class="num">Bar</th><th class="num">Bars</th><th>Feeling</th></tr></thead>
 <tbody>${rows}</tbody>
 </table>
+<p class="dim">To get this exact track back: paste the seed, and pick the same mode, key, scale and BPM (or leave them on Auto if they were).</p>
 <div class="buttons"><button onclick="done()">Close</button></div>
 </body></html>`;
 }
 
-// The Extension Host calls `activate` once when the extension loads.
+function readLiveScale(context: ExtensionContext<"1.0.0">): TapelineParams["liveScale"] {
+  try {
+    const song = context.application.song;
+    if (!song.scaleMode) return undefined;
+    return {
+      root: Number(song.rootNote),
+      intervals: song.scaleIntervals.map((i) => Number(i)),
+      name: song.scaleName,
+    };
+  } catch (e) {
+    console.error("[tapeline] could not read Live's scale", e);
+    return undefined;
+  }
+}
+
 export function activate(activation: ActivationContext) {
   const context = initialize(activation, "1.0.0");
-
-  // Sanity line so a successful load is visible in ExtensionHost.txt.
   const song = context.application.song;
-  console.log(
-    `[tapeline] activated. Tempo ${song.tempo} bpm, ${song.tracks.length} tracks.`,
-  );
+  console.log(`[tapeline] activated. Tempo ${song.tempo} bpm, ${song.tracks.length} tracks.`);
 
-  context.commands.registerCommand(COMMAND_ID, () => {
-    // The right-clicked track's handle is delivered as the first arg, but
-    // Tapeline builds a whole-set scaffold, so we don't act on it.
+  const run = (buildTracks: boolean): void => {
     void (async () => {
-      const raw = await context.ui.showModalDialog(dataUrl(dialogHtml), 360, 540);
-      const params = parseParams(raw);
-      if (!params) return; // cancelled or invalid
+      const raw = await context.ui.showModalDialog(dataUrl(dialogHtml), 380, 460);
+      const choice = parseDialog(raw);
+      if (!choice) return; // cancelled
 
-      const set = generateSet(params);
-      await applyToLive(context, set);
-
-      await context.ui.showModalDialog(dataUrl(buildSummaryHtml(set.summary)), 460, 560);
+      const liveScale = readLiveScale(context);
+      const key = {
+        ...(choice.root !== undefined ? { root: choice.root } : {}),
+        ...(choice.mode ? { mode: choice.mode } : {}),
+      };
+      const set = generateSet({
+        seed: choice.seed,
+        ...(choice.trackMode ? { mode: choice.trackMode } : {}),
+        ...(liveScale ? { liveScale } : {}),
+        ...(choice.bpm !== undefined ? { bpm: choice.bpm } : {}),
+        ...(Object.keys(key).length > 0 ? { key } : {}),
+      });
+      console.log(`[tapeline] seed ${set.seed}: ${set.summary.journeyName}, ${set.summary.keyLabel}, ${set.bpm} BPM`);
+      if (!buildTracks) {
+        // Recall the plan for a track you already made: same seed, same picks.
+        saveAndOpenCueSheet(context, set);
+        return;
+      }
+      const report = await applyToLive(context, set);
+      const cue = saveAndOpenCueSheet(context, set);
+      await context.ui.showModalDialog(dataUrl(buildSummaryHtml(set, report, cue)), 520, 640);
     })().catch((e: unknown) => console.error("[tapeline]", e));
-  });
+  };
+  context.commands.registerCommand(COMMAND_ID, () => run(true));
+  context.commands.registerCommand(CUE_COMMAND_ID, () => run(false));
 
-  // Trigger from a track header. Registering on both track types means the
-  // action appears whichever kind of track the user right-clicks.
   (["MidiTrack", "AudioTrack"] as const).forEach((scope) => {
-    context.ui
-      .registerContextMenuAction(scope, MENU_TITLE, COMMAND_ID)
-      .catch((e: unknown) =>
-        console.error(`[tapeline] menu registration failed (${scope})`, e),
-      );
+    for (const [title, id] of [[MENU_TITLE, COMMAND_ID], [CUE_MENU_TITLE, CUE_COMMAND_ID]] as const) {
+      context.ui
+        .registerContextMenuAction(scope, title, id)
+        .catch((e: unknown) => console.error(`[tapeline] menu registration failed (${scope})`, e));
+    }
   });
 }
