@@ -178,8 +178,8 @@ tracks. You can also swap Drift on the Acid track for your Serum 2 patch.
 - **Ableton Live 12.4.5 Suite Beta** or later, with **Developer Mode** on
   (Settings -> Extensions).
 - **Node.js >= 24**.
-- The Ableton Extensions SDK (this repo's root, linked via `file:..`) and the
-  CLI tarball at the repo root.
+- The Ableton Extensions SDK and CLI **1.0.0-beta.2**, vendored in `vendor/`
+  (Ableton's standard setup; to upgrade, follow the SDK zip's `UPGRADE.md`).
 
 ## Run it
 

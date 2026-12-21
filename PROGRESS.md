@@ -2,6 +2,19 @@
 
 Last updated: 2026-12-08
 
+## v0.4.3 (2026-12-21): SDK 1.0.0-beta.2
+
+- Moved to SDK and CLI 1.0.0-beta.2, vendored in `vendor/` per Ableton's
+  `UPGRADE.md`. Tapeline no longer depends on the repo root (`file:..`).
+- beta.2 is a bug-fix release (Clip.color type, manifest validation, Node
+  24.14.1). It still has API 1.0.0 only: no scale setters, no group tracks, no
+  automation. Live 12.4.15b1 added clip scale properties to the Max for Live
+  API, so watch future SDK drops for them.
+- Audit: 0 vulnerabilities. Pins are now postcss, nanoid, source-map-js and
+  minimatch (the new CLI pulls archiver 8 → readdir-glob 3 → minimatch 10).
+- The `.npmrc` (legacy-peer-deps) is still needed: npm's resolver crashes
+  without it even with the vendored packages.
+
 ## v0.4.2 (2026-12-21): clean Arrangement
 
 - Removed the 5 guide lanes (SECTIONS, MOVES, AUTOMATION x2, MIX NOTES): the

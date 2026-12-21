@@ -1,4 +1,4 @@
-# SDK findings (Ableton Extensions SDK 1.0.0-beta.0)
+# SDK findings (Ableton Extensions SDK 1.0.0-beta.2)
 
 These are the facts the implementation relies on, gathered from the SDK type
 declarations in this repo (`../dist/index.d.mts`) and the official example
@@ -76,7 +76,7 @@ export function activate(activation: ActivationContext) {
 - `song.createCuePoint(timeBeats)` + `cuePoint.name`.
 - `context.withinTransaction(fn)`, so a whole run is one undo step.
 
-Not available in SDK 1.0.0-beta.0, so they're worked around:
+Not available in SDK 1.0.0-beta.0 or beta.2 (API 1.0.0 in both), so they're worked around:
 
 - creating group tracks (only `track.groupTrack` can be read)
 - writing automation envelopes
