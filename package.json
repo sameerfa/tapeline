@@ -1,6 +1,6 @@
 {
   "name": "tapeline",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Tapeline - one click, a new 5am33r track in Ableton Live: notes, moves, automation and mix notes.",
   "type": "module",
   "main": "dist/extension.js",

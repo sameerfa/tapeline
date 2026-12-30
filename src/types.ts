@@ -39,6 +39,9 @@ export type Influence =
   | "Stockhausen"
   | "Fred again.."
   | "Skrillex"
+  | "Grime"
+  | "Wave"
+  | "Kuthu"
   | "5am33r";
 
 /** A MIDI note, timed in beats relative to the start of its clip. */
@@ -110,7 +113,10 @@ export type MoveKind =
   | "riser"
   | "impact"
   | "tape-stop"
-  | "false-drop";
+  | "false-drop"
+  | "build-roll"
+  | "chant-gap"
+  | "bass-switch";
 
 /** Something that changes at a given bar. Moves also change the notes. */
 export type Move = {
@@ -165,6 +171,8 @@ export type GeneratedSection = {
   mood: string;
   intensity: number;
   roles: Role[];
+  /** A drop (Bass mode hooks). */
+  drop?: boolean;
 };
 
 export type JamClip = {
@@ -198,6 +206,21 @@ export type Summary = {
   sections: { name: string; startBar: number; lengthBars: number; mood: string }[];
 };
 
+/** What a DJ needs to know before loading the track (Bass mode). */
+export type DjNotes = {
+  /** Camelot code, e.g. "7A". */
+  camelot: string;
+  /** e.g. "D minor". */
+  keyName: string;
+  /** Bars at the start with only drums (kick, drums, hats). */
+  introDrumBars: number;
+  /** Bars at the end with only drums. */
+  outroDrumBars: number;
+  /** Start bars of every drop (0-based). */
+  drops: number[];
+  fileName: string;
+};
+
 export type GeneratedSet = {
   seed: string;
   mode: Mode;
@@ -226,6 +249,8 @@ export type GeneratedSet = {
   /** Main 4-chord progression as scale degrees (0-based). */
   progression: number[];
   summary: Summary;
+  /** Bass mode: DJ notes for the cue sheet. */
+  dj?: DjNotes;
 };
 
 /** What the extension passes into the pure generator. */
@@ -234,7 +259,7 @@ export type TapelineParams = {
   seed: string;
   /** Live's current scale, when Scale Mode is on. */
   liveScale?: { root: number; intervals: number[]; name: string };
-  /** Calm or Banger. Left out = the seed decides. */
+  /** Calm, Banger or Bass. Left out = the seed picks Calm or Banger. */
   mode?: Mode;
   /** "live": Tapeline picks built-in synths. "own": synth tracks stay empty for yours. */
   instruments?: "live" | "own";

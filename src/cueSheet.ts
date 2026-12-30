@@ -64,6 +64,14 @@ function setupStep(set: GeneratedSet, t: GeneratedSet["tracks"][number]): string
   if (t.role === "chops") {
     return `${name}: drag a vocal (acapella, voice memo, sample) into the Simpler and switch it to <b>Slice</b> mode. Slices play from C1 up, so any vocal becomes the chop pattern.`;
   }
+  if (t.kind === "audio" && t.role === "vocal" && set.dj) {
+    const span = (pred: (id: string) => boolean): string => set.sections
+      .filter((sec) => pred(sec.id) && sec.roles.includes("vocal"))
+      .map((sec) => `bars ${sec.startBar + 1}-${sec.startBar + sec.lengthBars} (${esc(sec.name)})`).join(", ");
+    const verses = span((id) => id.startsWith("verse"));
+    const hooks = span((id) => id.startsWith("hook"));
+    return `${name}: ${verses ? `record your verses at ${verses}: the mids are kept clear for you. ` : ""}${hooks ? `Then the hook at ${hooks}: one 2-bar line over the chop rhythm, the same words every time. That repetition is what people sing back. ` : ""}Crowd gaps on bar 8 of every hook leave you two beats for a shout.`;
+  }
   if (t.kind === "audio") {
     const where = playsIn(set, t.role);
     return `${name}: drag your ${t.role === "field" ? "field recording (park, fountain, city walk)" : "voice memo or vocal"} onto the track at bar ${(set.sections.find((s) => s.roles.includes(t.role))?.startBar ?? 0) + 1}. It's meant for ${where || "wherever you like"}. Loop or stretch it to cover that.`;
@@ -106,6 +114,16 @@ export function buildCueSheetHtml(set: GeneratedSet, firstSteps: string[] = []):
     const tag = fx ? (hasFx ? "FX pad" : "no FX track") : "in the notes";
     return { job: false, html: `<div class="heard"><span class="tag">${tag}</span>${esc(m.label)} ${who}</div>` };
   };
+
+  const dj = set.dj;
+  const clockAt = (bar: number): string => clock(bar, s.bpm);
+  const djBox = dj ? `<div class="start dj"><h3>For DJs</h3><ul>
+<li><b>${s.bpm} BPM · ${esc(dj.camelot)}</b> (${esc(dj.keyName)}). Bar 1 opens on the kick, so the beatgrid locks on the first beat.</li>
+<li><b>Mix in:</b> bars 1-${dj.introDrumBars} are drums only.</li>
+<li><b>Drops:</b> ${dj.drops.map((b) => `bar ${b + 1} (${clockAt(b)})`).join(", ")}. Every section starts on an 8-bar line, the first drop on a 32: count in 16s and you can't get lost.</li>
+<li><b>Mix out:</b> the last ${dj.outroDrumBars} bars are drums only, at full level, no fade.</li>
+<li>${checkbox("dj-export", `<b>Bounce and send:</b> 24-bit WAV, the whole track from bar 1, named <span class="seed">${esc(dj.fileName)}</span> so BPM and key show before they load it.`)}</li>
+</ul></div>` : "";
 
   const setupSteps = [
     ...firstSteps.map(esc),
@@ -154,7 +172,7 @@ export function buildCueSheetHtml(set: GeneratedSet, firstSteps: string[] = []):
       : "";
     return `<section>
 <header><div class="num">${String(sec.index + 1).padStart(2, "0")}</div><div>
-<h2>${esc(sec.name)}${sec.id === "moment" ? " ★" : ""}</h2>
+<h2>${esc(sec.name)}${sec.id === "moment" || sec.drop ? " ★" : ""}</h2>
 <p class="mood">${esc(sec.mood)}</p>
 <p class="range">bars ${sec.startBar + 1}-${end} · ${clock(sec.startBar, set.bpm)}-${clock(end, set.bpm)} · ${sec.lengthBars} bars · playing: ${esc(sec.roles.map((r) => set.tracks.find((t) => t.role === r)?.name ?? r).join(", "))}</p>
 </div></header>
@@ -224,6 +242,7 @@ ul,ol{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 <span>Bar numbers match Live's bar ruler.</span>
 </div>
 <div class="bar"><div class="progress"><i id="p"></i></div><span id="pc"></span><button id="jobs">Only my jobs</button></div>
+${djBox}
 <div class="start"><h3>Set up your sounds, step by step</h3><ol>${setupSteps.map((t, i) => `<li>${checkbox(`start-${i}`, `<span class="step">${i + 1}</span>${t}`)}</li>`).join("")}</ol>
 <p class="hint">Every sample track is already wired: drop a sample on a pad or into a Simpler and it plays the notes Tapeline wrote. Effects sit after the sound source, so swapping synths keeps them.</p></div>
 ${sectionsHtml}

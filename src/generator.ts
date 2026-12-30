@@ -7,6 +7,7 @@ import {
   type Band,
   type ClipSpec,
   type CueMarker,
+  type DjNotes,
   type GeneratedSection,
   type GeneratedSet,
   type Influence,
@@ -22,7 +23,8 @@ import { borrowedChord, chooseProgression, reharmonise, resolveKey } from "./the
 import { INSTRUMENT_POOLS, ROLE_BAND, TRACKS, trackFor } from "./templates.js";
 import { profileFor, type Mode } from "./modes.js";
 import { chooseLiberties, describeLiberties } from "./liberties.js";
-import { GOLDEN, chooseJourney, layoutJourney, type LaidOutSection } from "./arrangementRecipes.js";
+import { GOLDEN, chooseJourney, chooseSongForm, layoutJourney, layoutSong, type LaidOutSection } from "./arrangementRecipes.js";
+import { CLUB_GENERATORS, SWITCH_SECTION, camelot, chooseClub, clubLabel } from "./club.js";
 import { MUTING_MOVES, mixNote, planAutomation, scheduleMoves } from "./moves.js";
 import { FX_PAD, PART_GENERATORS, chooseStyle, type BorrowWindow, type PartContext, type Style } from "./parts.js";
 
@@ -54,8 +56,12 @@ function applyMutes(notes: Note[], role: Role, clipStartBar: number, moves: Move
     if (!muted) continue;
     if (muted !== "all" && !muted.includes(role)) continue;
     let from = (m.bar - clipStartBar) * BEATS_PER_BAR;
-    const to = (m.bar - clipStartBar + m.bars) * BEATS_PER_BAR;
+    let to = (m.bar - clipStartBar + m.bars) * BEATS_PER_BAR;
     if (m.kind === "silence-gap") from = to - 1; // the very last beat
+    if (m.kind === "chant-gap") {
+      from = to - 2; // the last two beats
+      to -= 0.03; // and never the next downbeat, even when it's played a hair early
+    }
     out = carve(out, from, to);
   }
   return out;
@@ -135,7 +141,9 @@ function humanize(
     const habitVel = habit ? (habit.velocity[step] ?? 0) : 0;
     const velocity = Math.max(1, Math.min(127, Math.round(n.velocity * arc + habitVel + rng.range(-2, 2))));
     const habitTime = habit ? (habit.timing[step] ?? 0) : 0;
-    const startTime = Math.max(0, n.startTime + late + habitTime + (jitter ? rng.range(-jitter, jitter) : 0));
+    let startTime = Math.max(0, n.startTime + late + habitTime + (jitter ? rng.range(-jitter, jitter) : 0));
+    // A note written on the bar line never rushes into the previous bar.
+    if (n.startTime % BEATS_PER_BAR === 0) startTime = Math.max(startTime, n.startTime);
 
     const { probability: _drop, ...rest } = n;
     out.push({
@@ -198,12 +206,27 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   const bpm = params.bpm !== undefined && Number.isFinite(params.bpm)
     ? Math.round(Math.max(60, Math.min(200, params.bpm)) * 10) / 10
     : randomBpm;
-  const journey = chooseJourney(rng.fork("journey"), profile);
-  const laid: LaidOutSection[] = layoutJourney(journey, rng.fork("layout"), {
-    climaxAt: liberties.climaxAt,
-    intro: liberties.intro,
-    outro: liberties.outro,
-  });
+  // Bass mode: a song (verses, hooks, DJ intro/outro) instead of a journey.
+  const club = mode === "bass" ? chooseClub(rng.fork("club")) : undefined;
+  if (club) {
+    // DJ-facing: always an intro and outro, no loop-back tail.
+    Object.assign(liberties, { intro: true, outro: true, climaxAt: GOLDEN, loopBackEnding: false, peakFourFloor: true, reharmBreakdowns: true, bassEntry: "late" });
+  }
+  const journey = club ? chooseSongForm(rng.fork("journey")) : chooseJourney(rng.fork("journey"), profile);
+  const laid: LaidOutSection[] = club
+    ? layoutSong(journey, rng.fork("layout"))
+    : layoutJourney(journey, rng.fork("layout"), {
+      climaxAt: liberties.climaxAt,
+      intro: liberties.intro,
+      outro: liberties.outro,
+    });
+  if (club) {
+    for (const s of laid) {
+      if (s.blueprint.id !== "switch-up") continue;
+      s.name = SWITCH_SECTION[club.switchFlavor].name;
+      s.mood = SWITCH_SECTION[club.switchFlavor].mood;
+    }
+  }
 
   // --- The band: what this track is made of. Nothing is guaranteed. --------
   const bandRng = rng.fork("band");
@@ -229,7 +252,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     // Bangers keep the vocal chops going through every groove and peak.
     if (mode === "banger" && (phase === "groove" || phase === "peak") && !s.roles.includes("chops")) s.roles.push("chops");
     s.roles = s.roles.filter((r) => band.has(r));
-    if (liberties.fillSpectrum && band.has("texture")) {
+    if (liberties.fillSpectrum && band.has("texture") && !s.blueprint.steady) {
       const r = new Set(s.roles);
       const noHighs = !r.has("hats") && !r.has("air");
       const noMids = !r.has("chords") && !r.has("acid") && !r.has("drums");
@@ -237,9 +260,15 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     }
   }
 
-  const moves = scheduleMoves(laid, journey, rng.fork("moves"), liberties);
+  // Half-time and 3-over-4 hats would blur the club grooves; Bass mode skips them.
+  const moves = scheduleMoves(laid, journey, rng.fork("moves"), liberties,
+    club ? { banned: ["halftime", "perc-3-over-4", "pointillism"] } : {});
   const automation: AutomationMove[] = planAutomation(laid, moves, rng.fork("automation"), band);
-  const style: Style = chooseStyle(rng.fork("style"), liberties.peakFourFloor, profile);
+  let style: Style = chooseStyle(rng.fork("style"), liberties.peakFourFloor, profile);
+  if (club) {
+    style = { ...style, club, chords: club.chords, chopStyle: "rhythmic", bassRegister: club.flavor === "wave" ? "sub" : "mid" };
+  }
+  const generatorFor = (role: Role) => (club ? CLUB_GENERATORS[role] : undefined) ?? PART_GENERATORS[role];
   const partsRng = rng.fork("parts");
   const humanRng = rng.fork("humanize");
 
@@ -270,7 +299,8 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   const borrowWindows = new Map<number, BorrowWindow & { label: string; bar: number }>();
   const borrowCandidates = laid
     .map((s, i) => ({ s, i }))
-    .filter(({ s }) => s.lengthBars >= 8 && s.blueprint.phase !== "intro");
+    // Hooks stay identical and DJ intros/outros steady, so no borrowed chords there.
+    .filter(({ s }) => s.lengthBars >= 8 && s.blueprint.phase !== "intro" && !s.blueprint.lockHook && !s.blueprint.steady);
   const held = borrowCandidates.filter(({ s }) => s.blueprint.id === "held-breath");
   const others = borrowRng.shuffle(borrowCandidates.filter(({ s }) => s.blueprint.id !== "held-breath"));
   const borrowOrder = borrowRng.chance(0.7) ? [...held, ...others] : borrowRng.shuffle([...held, ...others]);
@@ -301,6 +331,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     mood: s.mood,
     intensity: s.blueprint.intensity,
     roles: s.roles,
+    ...(s.blueprint.drop ? { drop: true } : {}),
   }));
 
   const clips: ClipSpec[] = [];
@@ -322,12 +353,16 @@ export function generateSet(params: TapelineParams): GeneratedSet {
 
   // --- Music ---------------------------------------------------------------
   laid.forEach((s, index) => {
-    const ctx = contextFor(s, moves, partsRng.fork(`section-${index}`), borrowWindows.get(index));
+    // Every hook draws from the same dice, so every hook is the same hook.
+    const sectionRng = s.blueprint.lockHook ? new SeededRandom(`${seed}:hook`) : partsRng.fork(`section-${index}`);
+    const ctx = contextFor(s, moves, sectionRng, borrowWindows.get(index));
     for (const role of MUSICAL_ROLES) {
       if (!s.roles.includes(role)) continue;
-      const gen = PART_GENERATORS[role];
+      const gen = generatorFor(role);
       if (!gen) continue;
-      let notes = gen({ ...ctx, rng: ctx.rng.fork(role) });
+      // Hooks: each part gets its own fixed dice, whatever else plays in that hook.
+      const roleRng = s.blueprint.lockHook ? new SeededRandom(`${seed}:hook:${role}`) : ctx.rng.fork(role);
+      let notes = gen({ ...ctx, rng: roleRng });
       const enterBar = Math.round((s.enters?.[role] ?? s.blueprint.enters?.[role] ?? 0) * s.lengthBars);
       if (enterBar > 0) notes = notes.filter((n) => n.startTime >= enterBar * BEATS_PER_BAR);
       const exitFraction = s.blueprint.exits?.[role];
@@ -376,9 +411,10 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   );
 
   // --- Locators ---------------------------------------------------------------
+  const djTag: Record<string, string> = { "dj-intro": " · MIX IN", "dj-outro": " · MIX OUT" };
   const cueMarkers: CueMarker[] = sections.map((s, i) => ({
     bar: s.startBar,
-    name: `${pad2(i + 1)} ${s.name.toUpperCase()}${s.id === "moment" ? " ★" : ""}`,
+    name: `${pad2(i + 1)} ${s.name.toUpperCase()}${djTag[s.id] ?? ""}${s.id === "moment" || s.drop ? " ★" : ""}`,
   }));
   for (const m of moves) {
     if (m.label === "the real drop" && !cueMarkers.some((c) => c.bar === m.bar)) {
@@ -410,7 +446,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   const jamCtx = contextFor(jamSection, [], partsRng.fork("jam"));
   const jamClips: JamClip[] = [];
   for (const role of MUSICAL_ROLES.filter((r) => band.has(r))) {
-    const gen = PART_GENERATORS[role];
+    const gen = generatorFor(role);
     if (!gen) continue;
     const raw = gen({ ...jamCtx, rng: jamCtx.rng.fork(role) });
     const notes = clampToClip(humanize(raw, role, style, 0, 0, seed, humanRng.fork(`jam-${role}`)), 16);
@@ -419,7 +455,34 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   }
 
   // --- Summary ------------------------------------------------------------
-  const moment = sections.find((s) => s.id === "moment") as GeneratedSection;
+  // The climax: The Moment, or in Bass mode the first drop.
+  const moment = sections.find((s) => s.id === "moment") ?? sections.find((s) => s.drop) ?? (sections[0] as GeneratedSection);
+
+  // DJ notes: how long the intro and outro stay drums only, measured from the notes.
+  let dj: DjNotes | undefined;
+  if (club) {
+    const roleByName = new Map(tracks.map((t) => [t.name, t.role]));
+    const drumOnly = new Set<Role>(["kick", "drums", "hats", "fx"]);
+    let first = totalBars;
+    let last = -1;
+    for (const c of clips) {
+      const role = roleByName.get(c.trackName);
+      if (!role || drumOnly.has(role)) continue;
+      for (const n of c.notes) {
+        first = Math.min(first, c.startBar + Math.floor(n.startTime / BEATS_PER_BAR));
+        last = Math.max(last, c.startBar + Math.floor((n.startTime + n.duration - 0.001) / BEATS_PER_BAR));
+      }
+    }
+    const cam = camelot(key);
+    dj = {
+      camelot: cam.code,
+      keyName: cam.name,
+      introDrumBars: first,
+      outroDrumBars: Math.max(0, totalBars - 1 - last),
+      drops: sections.filter((s) => s.drop).map((s) => s.startBar),
+      fileName: `5am33r - Track Name (Club Mix) ${bpm} BPM ${cam.code}.wav`,
+    };
+  }
   const influenceCounts = new Map<Influence, number>();
   for (const m of moves) influenceCounts.set(m.influence, (influenceCounts.get(m.influence) ?? 0) + 1);
 
@@ -442,7 +505,11 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     progression,
     band: [...band],
     liberties,
-    styleLabel: [
+    styleLabel: club ? [
+      clubLabel(club),
+      `${style.chords} keys in ${style.voicing} voicings`,
+      "rhythmic vocal chops",
+    ].join(" · ") : [
       `${style.kickName} kick`,
       `${style.bass} ${style.bassRegister === "mid" ? "mid-range bassline" : "sub bass"}`,
       `${style.chords} keys in ${style.voicing} voicings`,
@@ -469,7 +536,8 @@ export function generateSet(params: TapelineParams): GeneratedSet {
       momentBar: moment.startBar,
       momentRatio: Math.round((moment.startBar / totalBars) * 1000) / 1000,
       borrowedChords: [...borrowWindows.values()].map((w) => ({ label: w.label, bar: w.bar })).sort((a, b) => a.bar - b.bar),
-      libertiesTaken: describeLiberties(liberties),
+      // Bass mode always ends on a DJ outro, so not looping back isn't a broken rule there.
+      libertiesTaken: describeLiberties(liberties).filter((l) => !club || !l.includes("loop back")),
       movesCount: moves.length,
       automationCount: placedAutomation.length,
       influences: [...influenceCounts.entries()]
@@ -478,6 +546,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
       todos: tracks.filter((t) => t.todo).map((t) => ({ track: t.name, todo: t.todo as string })),
       sections: sections.map((s) => ({ name: s.name, startBar: s.startBar, lengthBars: s.lengthBars, mood: s.mood })),
     },
+    ...(dj ? { dj } : {}),
   };
 }
 

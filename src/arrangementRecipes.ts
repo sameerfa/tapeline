@@ -65,6 +65,92 @@ export const JOURNEYS: Journey[] = [
   },
 ];
 
+/** Bass mode song forms. Every section is a multiple of 8 bars. */
+export const SONG_FORMS: Journey[] = [
+  {
+    id: "club-classic",
+    name: "Club Classic",
+    description: "Verse, build, hook, twice, then the switch-up and one last hook.",
+    weight: 4,
+    order: ["dj-intro", "verse-1", "pre-hook", "hook-1", "verse-2", "pre-hook", "hook-2", "switch-up", "pre-hook", "hook-final", "dj-outro"],
+  },
+  {
+    id: "hook-first",
+    name: "Hook First",
+    description: "Straight to the hook after the intro, verses after. The room is hooked by minute one.",
+    weight: 2,
+    order: ["dj-intro", "pre-hook", "hook-1", "verse-1", "pre-hook", "hook-2", "switch-up", "hook-final", "dj-outro"],
+  },
+  {
+    id: "double-hook",
+    name: "Double Hook",
+    description: "The hook lands, then drops again on a new bassline before anyone breathes.",
+    weight: 2,
+    order: ["dj-intro", "verse-1", "pre-hook", "hook-1", "hook-2", "verse-2", "switch-up", "pre-hook", "hook-final", "dj-outro"],
+  },
+];
+
+export function chooseSongForm(rng: SeededRandom): Journey {
+  return rng.weighted(SONG_FORMS, (f) => f.weight);
+}
+
+/**
+ * Bass mode layout. DJs count in 16s and 32s, so: every section starts on an
+ * 8-bar line, the first drop on a 32-bar line (bar 33, 65 or 97), every other
+ * drop on a 16-bar line, and the track lasts a whole number of 16s. Of the
+ * lengths that obey that, the seed picks one.
+ */
+export function layoutSong(form: Journey, rng: SeededRandom): LaidOutSection[] {
+  const blueprints = form.order.map((id) => {
+    const bp = BLUEPRINTS[id];
+    if (!bp) throw new Error(`Unknown section ${id}`);
+    return bp;
+  });
+  const valid: number[][] = [];
+  const all: number[][] = [];
+  const walk = (i: number, acc: number[]): void => {
+    if (i === blueprints.length) {
+      all.push(acc.slice());
+      let start = 0;
+      let firstDrop = true;
+      for (let k = 0; k < blueprints.length; k++) {
+        if (blueprints[k]!.drop) {
+          if (start % (firstDrop ? 32 : 16) !== 0) return;
+          firstDrop = false;
+        }
+        start += acc[k] as number;
+      }
+      if (start % 16 === 0 && start >= 112 && start <= 192) valid.push(acc.slice());
+      return;
+    }
+    for (const len of blueprints[i]!.lengths) {
+      acc.push(len);
+      walk(i + 1, acc);
+      acc.pop();
+    }
+  };
+  walk(0, []);
+  const chosen = rng.pick(valid.length > 0 ? valid : all);
+
+  let start = 0;
+  return blueprints.map((bp, i) => {
+    const lengthBars = chosen[i] as number;
+    const roles: Role[] = [...bp.roles];
+    for (const [role, p] of Object.entries(bp.maybe ?? {})) {
+      if (rng.chance(p as number)) roles.push(role as Role);
+    }
+    const out: LaidOutSection = { blueprint: bp, name: bp.name, mood: bp.mood, startBar: start, lengthBars, roles };
+    // A 32-bar intro teases the hook in its second half. A 16-bar one stays drums only.
+    if (bp.id === "dj-intro" && lengthBars === 32) {
+      const tease: Role[] = rng.chance(0.7) ? ["motif"] : ["chops"];
+      out.roles.push(...tease);
+      out.enters = Object.fromEntries(tease.map((r) => [r, 0.5]));
+    }
+    start += lengthBars;
+    return out;
+  });
+}
+
 export const GOLDEN = 0.618;
 
 export function chooseJourney(rng: SeededRandom, profile: ModeProfile): Journey {

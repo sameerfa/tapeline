@@ -1,0 +1,165 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cue sheet · kuthu-rooftop-140</title>
+<style>
+:root{--bg:#1e1e1e;--panel:#262626;--line:#333;--fg:#d6d6d6;--dim:#8a8a8a;--accent:#ffb454;--job:#ff9f0a;--heard:#5ac8fa;--mix:#a0a0a0}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:28px 20px 80px;max-width:900px;margin:0 auto}
+h1{font-size:22px;color:#fff;letter-spacing:.01em}
+.meta{color:var(--dim);margin:6px 0 2px}
+.meta b{color:var(--fg);font-weight:600}
+.seed{color:var(--accent);font-weight:700;user-select:all}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin:14px 0 6px;color:var(--dim);font-size:13px}
+.bar{position:sticky;top:0;background:var(--bg);padding:10px 0;z-index:2;display:flex;gap:14px;align-items:center;border-bottom:1px solid var(--line);margin-bottom:8px}
+.progress{flex:1;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+.progress i{display:block;height:100%;background:var(--job);width:0}
+.bar button{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:4px 12px;font:inherit;cursor:pointer}
+.bar button.on{background:var(--job);color:#111;border-color:var(--job)}
+.start{background:var(--panel);border-radius:8px;padding:14px 16px;margin:16px 0}
+.start h3{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin-bottom:8px}
+section{border-top:1px solid var(--line);padding:18px 0 6px}
+header{display:flex;gap:14px;align-items:flex-start;margin-bottom:10px}
+.num{font-size:22px;font-weight:700;color:var(--dim);min-width:34px}
+h2{font-size:18px;color:#fff}
+.mood{color:var(--fg);font-style:italic}
+.range{color:var(--dim);font-size:12.5px;margin-top:2px}
+.row{display:grid;grid-template-columns:92px 1fr;gap:10px;padding:7px 0;border-bottom:1px dashed #2c2c2c}
+.when b{display:block;color:#fff}
+.when span{color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
+.what{display:flex;flex-direction:column;gap:5px}
+.tag{display:inline-block;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;padding:1px 6px;border-radius:4px;margin-right:8px;background:#203845;color:var(--heard);vertical-align:1px}
+.mixtag{background:#333;color:var(--mix)}
+.jobtag{background:#3a2a10;color:var(--job)}
+.heard{color:#b9c6cc}
+.mix{display:flex;gap:4px;align-items:flex-start;margin:0 0 8px 48px;font-size:13px}
+.mix .mixtag{margin-top:3px}
+.mixjobs{display:flex;flex-direction:column;gap:4px}
+.marker{color:var(--accent);font-weight:600}
+.who{color:var(--dim);font-size:12px;margin-left:4px}
+.span{color:var(--job);font-size:12px;margin-left:6px;white-space:nowrap}
+.job{display:flex;gap:9px;align-items:flex-start;cursor:pointer}
+.job input{margin-top:3px;accent-color:var(--job);width:15px;height:15px;flex:none}
+.job input:checked+span{color:var(--dim);text-decoration:line-through}
+.quiet{color:var(--dim);margin-left:48px}
+body.jobs-only .row:not(.has-job),body.jobs-only .heard,body.jobs-only .marker{display:none}
+ul,ol{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.step{display:inline-block;min-width:20px;color:var(--job);font-weight:700}
+.hint{color:var(--dim);font-size:12.5px;margin-top:10px}
+.pads{color:var(--dim)}
+</style></head><body>
+<h1>Cue sheet · Bass · Double Hook</h1>
+<p class="meta"><b>F Aeolian</b> · <b>140 BPM</b> · 192 bars · 5:29 · seed <span class="seed">kuthu-rooftop-140</span></p>
+<p class="meta">Rules this one broke: no kick under the builds · no borrowed chords, strictly in key · restless: a change every 4 bars</p>
+<div class="legend">
+<span><span class="tag">in the notes</span>already playing, just listen for it</span>
+<span>☐ your job (automation and mix): tick it off when done</span>
+<span>Bar numbers match Live's bar ruler.</span>
+</div>
+<div class="bar"><div class="progress"><i id="p"></i></div><span id="pc"></span><button id="jobs">Only my jobs</button></div>
+<div class="start dj"><h3>For DJs</h3><ul>
+<li><b>140 BPM · 4A</b> (F minor). Bar 1 opens on the kick, so the beatgrid locks on the first beat.</li>
+<li><b>Mix in:</b> bars 1-16 are drums only.</li>
+<li><b>Drops:</b> bar 65 (1:50), bar 81 (2:17), bar 145 (4:07). Every section starts on an 8-bar line, the first drop on a 32: count in 16s and you can't get lost.</li>
+<li><b>Mix out:</b> the last 8 bars are drums only, at full level, no fade.</li>
+<li><label class="job"><input type="checkbox" data-id="dj-export"><span><b>Bounce and send:</b> 24-bit WAV, the whole track from bar 1, named <span class="seed">5am33r - Track Name (Club Mix) 140 BPM 4A.wav</span> so BPM and key show before they load it.</span></label></li>
+</ul></div>
+<div class="start"><h3>Set up your sounds, step by step</h3><ol><li><label class="job"><input type="checkbox" data-id="start-0"><span><span class="step">1</span>Delete Live's empty default tracks (1 MIDI, 2 MIDI, 3 Audio, 4 Audio) if they're in the set</span></label></li><li><label class="job"><input type="checkbox" data-id="start-1"><span><span class="step">2</span><b>Kick</b>: drag a kick sample onto the C1 pad of the Drum Rack.</span></label></li><li><label class="job"><input type="checkbox" data-id="start-2"><span><span class="step">3</span><b>Drums</b>: drag samples onto the Drum Rack pads <span class="pads">(C#1 rim, D1 snare, D#1 clap, F1 low tom / perc, G1 high tom / perc)</span>.</span></label></li><li><label class="job"><input type="checkbox" data-id="start-3"><span><span class="step">4</span><b>Hats</b>: drag samples onto the Drum Rack pads <span class="pads">(F#1 closed hat, G#1 shaker, A#1 open hat, D#2 ride)</span>.</span></label></li><li><label class="job"><input type="checkbox" data-id="start-4"><span><span class="step">5</span>Faster: drop one whole kit preset on each drum track instead. The pads follow the standard layout (C1 kick, D1 snare, F#1 hat...).</span></label></li><li><label class="job"><input type="checkbox" data-id="start-5"><span><span class="step">6</span><b>Bass</b>, <b>Acid</b>, <b>Chords</b>, <b>Lead</b>: drop your synths (Serum, Diva...) on these tracks. They land in front of the effects Tapeline set up, and the notes are already there.</span></label></li><li><label class="job"><input type="checkbox" data-id="start-6"><span><span class="step">7</span><b>FX</b>: drag samples onto the Drum Rack pads <span class="pads">(C1 impact, C2 riser, D2 reverse swell, E2 tape stop)</span>. Every FX hit in the arrangement then plays by itself.</span></label></li><li><label class="job"><input type="checkbox" data-id="start-7"><span><span class="step">8</span><b>Vocal Chops</b>: drag a vocal (acapella, voice memo, sample) into the Simpler and switch it to <b>Slice</b> mode. Slices play from C1 up, so any vocal becomes the chop pattern.</span></label></li><li><label class="job"><input type="checkbox" data-id="start-8"><span><span class="step">9</span><b>Vocal</b>: record your verses at bars 33-56 (Verse 1), bars 97-112 (Verse 2): the mids are kept clear for you. Then the hook at bars 65-80 (Hook), bars 81-96 (Hook 2), bars 145-176 (Final Hook): one 2-bar line over the chop rhythm, the same words every time. That repetition is what people sing back. Crowd gaps on bar 8 of every hook leave you two beats for a shout.</span></label></li><li><label class="job"><input type="checkbox" data-id="start-9"><span><span class="step">10</span>Launch the <b>JAM</b> scene in Session view and tweak sounds until the loop feels right</span></label></li></ol>
+<p class="hint">Every sample track is already wired: drop a sample on a pad or into a Simpler and it plays the notes Tapeline wrote. Effects sit after the sound source, so swapping synths keeps them.</p></div>
+<section>
+<header><div class="num">01</div><div>
+<h2>Intro</h2>
+<p class="mood">drums only from bar 1, so a DJ can mix it in</p>
+<p class="range">bars 1-32 · 0:00-0:55 · 32 bars · playing: Kick, Drums, Hats, Lead</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-0-0"><span>DJ intro: drums dry and steady, no filter sweeps or volume rides on the kick: the DJ beatmatches on this</span></label></div></div>
+<p class="quiet">Nothing to do here. Listen.</p>
+</section><section>
+<header><div class="num">02</div><div>
+<h2>Verse 1</h2>
+<p class="mood">your bars: drums and bass, the mids left free for the voice</p>
+<p class="range">bars 33-56 · 0:55-1:36 · 24 bars · playing: Kick, Drums, Hats, Bass, Vocal</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-1-0"><span>verse: the mids belong to the voice. Chords low and quiet, cut 1-4 kHz on anything that fights the vocal</span></label><label class="job"><input type="checkbox" data-id="mix-1-1"><span>Vocal: de-ess, and carve 2-4 kHz out of Chords</span></label></div></div>
+<div class="row has-job"><div class="when"><b>bar 33</b><span>0:55</span></div><div class="what"><label class="job"><input type="checkbox" data-id="a-32-Bass-Auto Filter cutoff"><span>Draw on <b>Bass</b> → Auto Filter cutoff: closed -&gt; fully open over 8 bars <span class="span">bars 33-44</span></span></label></div></div><div class="row"><div class="when"><b>bar 36</b><span>1:00</span></div><div class="what"><div class="heard"><span class="tag">FX pad</span>reverse swell into the next phrase <span class="who">Floating Points</span></div></div></div><div class="row has-job"><div class="when"><b>bar 39</b><span>1:05</span></div><div class="what"><label class="job"><input type="checkbox" data-id="m-38-vocal-chop"><span><b>stutter-chop the voice memo, 1/16</b>: chop the voice memo audio by hand <span class="who">Fred again..</span></span></label><label class="job"><input type="checkbox" data-id="a-38-Vocal-Send B (delay)"><span>Draw on <b>Vocal</b> → Send B (delay): stutter it on and off in 1/16s <span class="span">bars 39-40</span></span></label></div></div><div class="row"><div class="when"><b>bar 41</b><span>1:09</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>bass bounces octaves <span class="who">Fred again..</span></div><div class="heard"><span class="tag">in the notes</span>open hats join <span class="who">Paul Kalkbrenner</span></div></div></div><div class="row"><div class="when"><b>bar 48</b><span>1:21</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>ratchet snare fill, 32nds <span class="who">Aphex Twin</span></div><div class="heard"><span class="tag">FX pad</span>reverse swell into the next phrase <span class="who">Floating Points</span></div></div></div><div class="row"><div class="when"><b>bar 49</b><span>1:22</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>bass bounces octaves <span class="who">Fred again..</span></div></div></div><div class="row has-job"><div class="when"><b>bar 55</b><span>1:33</span></div><div class="what"><label class="job"><input type="checkbox" data-id="m-54-vocal-chop"><span><b>stutter-chop the voice memo, 1/16</b>: chop the voice memo audio by hand <span class="who">Fred again..</span></span></label><label class="job"><input type="checkbox" data-id="a-54-Vocal-Send B (delay)"><span>Draw on <b>Vocal</b> → Send B (delay): stutter it on and off in 1/16s <span class="span">bars 55-56</span></span></label></div></div>
+</section><section>
+<header><div class="num">03</div><div>
+<h2>Pre-Hook</h2>
+<p class="mood">the snare rolls, everyone knows what's coming</p>
+<p class="range">bars 57-64 · 1:36-1:50 · 8 bars · playing: Drums, Hats, Bass, Chords, Vocal Chops, Vocal</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-2-0"><span>build: high-pass everything but the snare roll up to ~300 Hz over the last 4 bars, let go on the drop</span></label><label class="job"><input type="checkbox" data-id="mix-2-1"><span>Vocal Chops: high-pass ~200 Hz, short reverb send so they stay punchy</span></label><label class="job"><input type="checkbox" data-id="mix-2-2"><span>Vocal: de-ess, and carve 2-4 kHz out of Chords</span></label></div></div>
+<div class="row has-job"><div class="when"><b>bar 57</b><span>1:36</span></div><div class="what"><div class="heard"><span class="tag">FX pad</span>riser (8 bars) <span class="who">Skrillex</span></div><label class="job"><input type="checkbox" data-id="a-56-Hats-track volume"><span>Draw on <b>Hats</b> → track volume: -15 dB -&gt; 0 dB fade in <span class="span">bars 57-60</span></span></label></div></div><div class="row has-job"><div class="when"><b>bar 61</b><span>1:43</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>snare roll: quarters to 32nds over 4 bars <span class="who">Grime</span></div><label class="job"><input type="checkbox" data-id="a-60-Chords-Auto Filter cutoff"><span>Draw on <b>Chords</b> → Auto Filter cutoff: 30% -&gt; 75%, open with each 8 bars <span class="span">bars 61-64</span></span></label></div></div><div class="row"><div class="when"><b>bar 62</b><span>1:45</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>keys chop into stabs <span class="who">Fred again..</span></div></div></div><div class="row"><div class="when"><b>bar 64</b><span>1:48</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>one beat of total silence <span class="who">Skrillex</span></div></div></div>
+</section><section>
+<header><div class="num">04</div><div>
+<h2>Hook ★</h2>
+<p class="mood">the drop: the hook people sing back</p>
+<p class="range">bars 65-80 · 1:50-2:17 · 16 bars · playing: Kick, Drums, Hats, Bass, Lead, Vocal Chops, Chords, Vocal</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-3-0"><span>drop: kick and sub mono and loud, sidechain the bass to the kick, then check it on a phone speaker: the hook has to survive there</span></label><label class="job"><input type="checkbox" data-id="mix-3-1"><span>Vocal Chops: high-pass ~200 Hz, short reverb send so they stay punchy</span></label><label class="job"><input type="checkbox" data-id="mix-3-2"><span>Vocal: de-ess, and carve 2-4 kHz out of Chords</span></label></div></div>
+<div class="row has-job"><div class="when"><b>bar 65</b><span>1:50</span></div><div class="what"><div class="heard"><span class="tag">FX pad</span>THE DROP: the hook lands <span class="who">Grime</span></div><label class="job"><input type="checkbox" data-id="a-64-Lead-Send A (reverb)"><span>Draw on <b>Lead</b> → Send A (reverb): +6 dB as the hook goes big <span class="span">bars 65-80</span></span></label></div></div><div class="row"><div class="when"><b>bar 72</b><span>2:02</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>crowd gap: the tune drops out for two beats, they shout the hook <span class="who">5am33r</span></div></div></div><div class="row"><div class="when"><b>bar 76</b><span>2:09</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>vocal chop stutters into the next bar <span class="who">Fred again..</span></div><div class="heard"><span class="tag">in the notes</span>kick out for a bar <span class="who">Paul Kalkbrenner</span></div></div></div><div class="row has-job"><div class="when"><b>bar 77</b><span>2:10</span></div><div class="what"><label class="job"><input type="checkbox" data-id="a-76-Bass-Saturator drive"><span>Draw on <b>Bass</b> → Saturator drive: +3 dB on the last 8 bars <span class="span">bars 77-80</span></span></label></div></div><div class="row has-job"><div class="when"><b>bar 78</b><span>2:12</span></div><div class="what"><div class="heard"><span class="tag jobtag">see below</span>echo throw on the hook's last note <span class="who">Four Tet</span></div><label class="job"><input type="checkbox" data-id="a-77-Lead-Send B (delay)"><span>Draw on <b>Lead</b> → Send B (delay): spike on the last note only (dub throw) <span class="span">bar 78</span></span></label></div></div><div class="row"><div class="when"><b>bar 79</b><span>2:14</span></div><div class="what"><div class="heard"><span class="tag">FX pad</span>riser (2 bars) <span class="who">Skrillex</span></div></div></div><div class="row"><div class="when"><b>bar 80</b><span>2:15</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>one beat of total silence <span class="who">Skrillex</span></div></div></div>
+</section><section>
+<header><div class="num">05</div><div>
+<h2>Hook 2 ★</h2>
+<p class="mood">same hook, new bassline under it</p>
+<p class="range">bars 81-96 · 2:17-2:45 · 16 bars · playing: Kick, Drums, Hats, Bass, Lead, Vocal Chops, Chords, Vocal, Acid</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-4-0"><span>VIP drop: the new bassline sits at the same level as Hook 1's, so the DJ doesn't have to touch the EQ</span></label><label class="job"><input type="checkbox" data-id="mix-4-1"><span>Acid + Chords share the mids: dip Chords 1-2 kHz while Acid plays</span></label><label class="job"><input type="checkbox" data-id="mix-4-2"><span>Vocal Chops: high-pass ~200 Hz, short reverb send so they stay punchy</span></label><label class="job"><input type="checkbox" data-id="mix-4-3"><span>Vocal: de-ess, and carve 2-4 kHz out of Chords</span></label></div></div>
+<div class="row has-job"><div class="when"><b>bar 81</b><span>2:17</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>VIP switch: same hook, new bassline <span class="who">Grime</span></div><div class="heard"><span class="tag">FX pad</span>drop: the hook again <span class="who">Grime</span></div><label class="job"><input type="checkbox" data-id="a-80-Acid-Auto Filter cutoff"><span>Draw on <b>Acid</b> → Auto Filter cutoff: climb 8 bars, scream bars 9-16, settle <span class="span">bars 81-88</span></span></label><label class="job"><input type="checkbox" data-id="a-80-Lead-Send A (reverb)"><span>Draw on <b>Lead</b> → Send A (reverb): +6 dB as the hook goes big <span class="span">bars 81-96</span></span></label></div></div><div class="row"><div class="when"><b>bar 88</b><span>2:29</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>crowd gap: the tune drops out for two beats, they shout the hook <span class="who">5am33r</span></div></div></div><div class="row"><div class="when"><b>bar 92</b><span>2:36</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>ratchet snare fill, 32nds <span class="who">Aphex Twin</span></div></div></div><div class="row"><div class="when"><b>bar 96</b><span>2:43</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>vocal chop stutters into the next bar <span class="who">Fred again..</span></div></div></div>
+</section><section>
+<header><div class="num">06</div><div>
+<h2>Verse 2</h2>
+<p class="mood">second verse, the beat knows the room now</p>
+<p class="range">bars 97-112 · 2:45-3:12 · 16 bars · playing: Kick, Drums, Hats, Bass, Vocal, Chords</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-5-0"><span>verse: the mids belong to the voice. Chords low and quiet, cut 1-4 kHz on anything that fights the vocal</span></label><label class="job"><input type="checkbox" data-id="mix-5-1"><span>Vocal: de-ess, and carve 2-4 kHz out of Chords</span></label></div></div>
+<div class="row has-job"><div class="when"><b>bar 97</b><span>2:45</span></div><div class="what"><label class="job"><input type="checkbox" data-id="a-96-Bass-Auto Filter cutoff"><span>Draw on <b>Bass</b> → Auto Filter cutoff: closed -&gt; fully open over 8 bars <span class="span">bars 97-104</span></span></label><label class="job"><input type="checkbox" data-id="a-96-Chords-Auto Filter cutoff"><span>Draw on <b>Chords</b> → Auto Filter cutoff: breathe 40% &lt;-&gt; 70% every 4 bars <span class="span">bars 97-112</span></span></label></div></div><div class="row has-job"><div class="when"><b>bar 99</b><span>2:48</span></div><div class="what"><label class="job"><input type="checkbox" data-id="m-98-vocal-chop"><span><b>stutter-chop the voice memo, 1/16</b>: chop the voice memo audio by hand <span class="who">Fred again..</span></span></label><label class="job"><input type="checkbox" data-id="a-98-Vocal-Send B (delay)"><span>Draw on <b>Vocal</b> → Send B (delay): stutter it on and off in 1/16s <span class="span">bars 99-100</span></span></label></div></div><div class="row"><div class="when"><b>bar 101</b><span>2:51</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>open hats join <span class="who">Paul Kalkbrenner</span></div></div></div><div class="row has-job"><div class="when"><b>bar 107</b><span>3:02</span></div><div class="what"><label class="job"><input type="checkbox" data-id="m-106-vocal-chop"><span><b>stutter-chop the voice memo, 1/16</b>: chop the voice memo audio by hand <span class="who">Fred again..</span></span></label><label class="job"><input type="checkbox" data-id="a-106-Vocal-Send B (delay)"><span>Draw on <b>Vocal</b> → Send B (delay): stutter it on and off in 1/16s <span class="span">bars 107-108</span></span></label></div></div><div class="row"><div class="when"><b>bar 112</b><span>3:10</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>ratchet snare fill, 32nds <span class="who">Aphex Twin</span></div></div></div>
+</section><section>
+<header><div class="num">07</div><div>
+<h2>Kuthu Break</h2>
+<p class="mood">the beat flips into parai triplets, everyone claps on the back</p>
+<p class="range">bars 113-128 · 3:12-3:39 · 16 bars · playing: Kick, Drums, Hats, Bass, Vocal Chops</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-6-0"><span>switch-up: the groove changes, the low end doesn't. Same sub level as the hooks</span></label><label class="job"><input type="checkbox" data-id="mix-6-1"><span>Vocal Chops: high-pass ~200 Hz, short reverb send so they stay punchy</span></label></div></div>
+<div class="row has-job"><div class="when"><b>bar 113</b><span>3:12</span></div><div class="what"><label class="job"><input type="checkbox" data-id="a-112-Bass-Auto Filter cutoff"><span>Draw on <b>Bass</b> → Auto Filter cutoff: closed -&gt; fully open over 8 bars <span class="span">bars 113-120</span></span></label></div></div><div class="row"><div class="when"><b>bar 116</b><span>3:17</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>ratchet snare fill, 32nds <span class="who">Aphex Twin</span></div></div></div><div class="row"><div class="when"><b>bar 117</b><span>3:19</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>bass bounces octaves <span class="who">Fred again..</span></div></div></div><div class="row"><div class="when"><b>bar 124</b><span>3:31</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>vocal chop stutters into the next bar <span class="who">Fred again..</span></div></div></div><div class="row"><div class="when"><b>bar 128</b><span>3:38</span></div><div class="what"><div class="heard"><span class="tag">FX pad</span>reverse swell into the next phrase <span class="who">Floating Points</span></div></div></div>
+</section><section>
+<header><div class="num">08</div><div>
+<h2>Pre-Hook</h2>
+<p class="mood">the snare rolls, everyone knows what's coming</p>
+<p class="range">bars 129-144 · 3:39-4:07 · 16 bars · playing: Drums, Hats, Bass, Chords, Vocal Chops, Vocal</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-7-0"><span>build: high-pass everything but the snare roll up to ~300 Hz over the last 4 bars, let go on the drop</span></label><label class="job"><input type="checkbox" data-id="mix-7-1"><span>Vocal Chops: high-pass ~200 Hz, short reverb send so they stay punchy</span></label><label class="job"><input type="checkbox" data-id="mix-7-2"><span>Vocal: de-ess, and carve 2-4 kHz out of Chords</span></label></div></div>
+<div class="row has-job"><div class="when"><b>bar 129</b><span>3:39</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>keys chop into stabs <span class="who">Fred again..</span></div><label class="job"><input type="checkbox" data-id="a-128-Hats-track volume"><span>Draw on <b>Hats</b> → track volume: -15 dB -&gt; 0 dB fade in <span class="span">bars 129-136</span></span></label></div></div><div class="row"><div class="when"><b>bar 136</b><span>3:51</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>vocal chop stutters into the next bar <span class="who">Fred again..</span></div></div></div><div class="row has-job"><div class="when"><b>bar 137</b><span>3:53</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>snare roll: quarters to 32nds over 8 bars <span class="who">Grime</span></div><div class="heard"><span class="tag">FX pad</span>riser (8 bars) <span class="who">Skrillex</span></div><label class="job"><input type="checkbox" data-id="a-136-Chords-Auto Filter cutoff"><span>Draw on <b>Chords</b> → Auto Filter cutoff: 30% -&gt; 75%, open with each 8 bars <span class="span">bars 137-144</span></span></label></div></div><div class="row"><div class="when"><b>bar 144</b><span>4:05</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>one beat of total silence <span class="who">Skrillex</span></div></div></div>
+</section><section>
+<header><div class="num">09</div><div>
+<h2>Final Hook ★</h2>
+<p class="mood">last time, everything, the whole room sings</p>
+<p class="range">bars 145-176 · 4:07-5:02 · 32 bars · playing: Kick, Drums, Hats, Bass, Lead, Vocal Chops, Chords, Vocal</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-8-0"><span>last drop: same levels as Hook 1, more layers but no louder. Check in mono</span></label><label class="job"><input type="checkbox" data-id="mix-8-1"><span>Vocal Chops: high-pass ~200 Hz, short reverb send so they stay punchy</span></label><label class="job"><input type="checkbox" data-id="mix-8-2"><span>Vocal: de-ess, and carve 2-4 kHz out of Chords</span></label></div></div>
+<div class="row has-job"><div class="when"><b>bar 145</b><span>4:07</span></div><div class="what"><div class="heard"><span class="tag">FX pad</span>last drop: the hook one more time <span class="who">Grime</span></div><label class="job"><input type="checkbox" data-id="a-144-Lead-Send A (reverb)"><span>Draw on <b>Lead</b> → Send A (reverb): +6 dB as the hook goes big <span class="span">bars 145-176</span></span></label></div></div><div class="row"><div class="when"><b>bar 152</b><span>4:19</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>crowd gap: the tune drops out for two beats, they shout the hook <span class="who">5am33r</span></div><div class="heard"><span class="tag">in the notes</span>ratchet snare fill, 32nds <span class="who">Aphex Twin</span></div></div></div><div class="row"><div class="when"><b>bar 156</b><span>4:26</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>kick out for a bar <span class="who">Paul Kalkbrenner</span></div><div class="heard"><span class="tag">FX pad</span>reverse swell into the next phrase <span class="who">Floating Points</span></div></div></div><div class="row has-job"><div class="when"><b>bar 159</b><span>4:31</span></div><div class="what"><div class="heard"><span class="tag jobtag">see below</span>echo throw on the hook's last note <span class="who">Four Tet</span></div><label class="job"><input type="checkbox" data-id="a-158-Lead-Send B (delay)"><span>Draw on <b>Lead</b> → Send B (delay): spike on the last note only (dub throw) <span class="span">bar 159</span></span></label></div></div><div class="row"><div class="when"><b>bar 160</b><span>4:33</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>vocal chop stutters into the next bar <span class="who">Fred again..</span></div></div></div><div class="row"><div class="when"><b>bar 164</b><span>4:39</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>vocal chop stutters into the next bar <span class="who">Fred again..</span></div><div class="heard"><span class="tag">in the notes</span>ratchet snare fill, 32nds <span class="who">Aphex Twin</span></div></div></div><div class="row"><div class="when"><b>bar 168</b><span>4:46</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>crowd gap: the tune drops out for two beats, they shout the hook <span class="who">5am33r</span></div><div class="heard"><span class="tag">in the notes</span>vocal chop stutters into the next bar <span class="who">Fred again..</span></div></div></div><div class="row has-job"><div class="when"><b>bar 169</b><span>4:48</span></div><div class="what"><label class="job"><input type="checkbox" data-id="a-168-Bass-Saturator drive"><span>Draw on <b>Bass</b> → Saturator drive: +3 dB on the last 8 bars <span class="span">bars 169-176</span></span></label></div></div><div class="row"><div class="when"><b>bar 172</b><span>4:53</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>kick out for a bar <span class="who">Paul Kalkbrenner</span></div></div></div><div class="row"><div class="when"><b>bar 176</b><span>5:00</span></div><div class="what"><div class="heard"><span class="tag">in the notes</span>ratchet snare fill, 32nds <span class="who">Aphex Twin</span></div></div></div>
+</section><section>
+<header><div class="num">10</div><div>
+<h2>Outro</h2>
+<p class="mood">the tune leaves, the drums stay for the DJ to mix out</p>
+<p class="range">bars 177-192 · 5:02-5:29 · 16 bars · playing: Kick, Drums, Hats, Bass, Lead, Vocal Chops</p>
+</div></header>
+<div class="mix"><span class="tag mixtag">mix</span><div class="mixjobs"><label class="job"><input type="checkbox" data-id="mix-9-0"><span>DJ outro: drums at full level to the last bar, no fade: the DJ fades, not you</span></label><label class="job"><input type="checkbox" data-id="mix-9-1"><span>Vocal Chops: high-pass ~200 Hz, short reverb send so they stay punchy</span></label></div></div>
+<p class="quiet">Nothing to do here. Listen.</p>
+</section>
+<script>
+(function(){
+  var key="tapeline-cues-kuthu-rooftop-140",done={};
+  try{done=JSON.parse(localStorage.getItem(key)||"{}")}catch(e){}
+  var boxes=[].slice.call(document.querySelectorAll("input[data-id]"));
+  function save(){try{localStorage.setItem(key,JSON.stringify(done))}catch(e){}}
+  function count(){var n=boxes.filter(function(b){return b.checked}).length;
+    document.getElementById("p").style.width=(boxes.length?100*n/boxes.length:0)+"%";
+    document.getElementById("pc").textContent=n+" / "+boxes.length+" done";}
+  boxes.forEach(function(b){b.checked=!!done[b.dataset.id];
+    b.addEventListener("change",function(){done[b.dataset.id]=b.checked;save();count();});});
+  var t=document.getElementById("jobs");
+  t.addEventListener("click",function(){document.body.classList.toggle("jobs-only");t.classList.toggle("on");});
+  count();
+})();
+</script>
+</body></html>

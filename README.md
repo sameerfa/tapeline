@@ -183,6 +183,20 @@ without a synth. Drop Serum, Diva or anything else on them. The choice is
 remembered. Either way, effects sit after the instrument and automation only
 targets effects and mixer controls, so swapping synths never breaks anything.
 
+**Bass mode: grime, wave and kuthu for the club.** Pick "Bass" in the dialog
+and you get a song, not a journey: DJ intro, verses, pre-hook with a snare
+roll, hook, Hook 2 (same tune, VIP bassline), a switch-up (often a Kuthu
+Break: the beat flips into parai triplets), the final hook and a DJ outro.
+- One flavour runs the verses and hooks (grime half-time + square bass, wave
+  rolls + sliding 808, or kuthu parai in 6/8 triplets); another takes the
+  switch-up and Hook 2's bassline.
+- Every hook plays the same lead and chops, with a two-beat crowd gap on bar 8.
+- DJ-ready: drums from bar 1, drums-only intro and outro, sections on 8-bar
+  lines, the first drop on a 32-bar line (bar 33/65/97), 140 BPM most runs.
+  The cue sheet's "For DJs" box has the Camelot key, drop bars and a filename.
+- Your vocal: the setup steps say which bars are verses (mids kept clear) and
+  which are hooks. "Surprise me" still picks Calm or Banger; Bass is on request.
+
 ## Requirements
 
 - **Ableton Live 12.4.5 Suite Beta** or later, with **Developer Mode** on

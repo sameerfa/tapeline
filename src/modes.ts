@@ -3,7 +3,7 @@
 
 import { type Role } from "./types.js";
 
-export type Mode = "calm" | "banger";
+export type Mode = "calm" | "banger" | "bass";
 
 export type ModeProfile = {
   id: Mode;
@@ -88,6 +88,35 @@ export const MODES: Record<Mode, ModeProfile> = {
     },
     chopStyle: "rhythmic",
     shakerGroove: 0.9,
+  },
+  // Drums, bass and form come from club.ts and the song blueprints; the
+  // fields below only steer what's shared (band, chords, pace).
+  bass: {
+    id: "bass",
+    name: "Bass",
+    description: "Grime, wave and kuthu for the club: DJ intro and outro, verses, hooks, drops on the phrase.",
+    bpmWeights: { 140: 12, 138: 1, 142: 1, 145: 1, 150: 1 },
+    journeyWeights: {},
+    bandOdds: {
+      kick: 1, drums: 1, hats: 1, bass: 1, acid: 0.15, chords: 0.75, texture: 0.5,
+      motif: 1, air: 0.35, fx: 1, field: 0.1, vocal: 0.95, chops: 1,
+    },
+    intensityScale: 1.15,
+    kickWeights: {},
+    bassWeights: {},
+    chordWeights: {},
+    swing: [0, 0.012],
+    moveEveryWeights: { 4: 1, 8: 4, 16: 0 },
+    liberties: {
+      bassEntry: { late: 1, early: 0, start: 0 },
+      kickInBuilds: 0.5,
+      peakFourFloor: 1,
+      silenceBeforeDrop: 0.8,
+      intro: 1,
+      outro: 1,
+    },
+    chopStyle: "rhythmic",
+    shakerGroove: 0,
   },
 };
 

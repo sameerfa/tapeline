@@ -23,8 +23,9 @@ import { degreePitch, voiceChord, voicePitchClasses, type VoicingStyle } from ".
 import { DRUM } from "./templates.js";
 import { moveAt } from "./moves.js";
 import { type ModeProfile } from "./modes.js";
+import { type ClubStyle } from "./club.js";
 
-const STEP = 0.25; // one 16th note in beats
+export const STEP = 0.25; // one 16th note in beats
 
 export type MotifNote = { bar: 0 | 1; step: number; degree: number; steps: number; accent: boolean; ghost: boolean };
 export type AcidStep = { rest: boolean; offset: number; octave: boolean; accent: boolean; slide: boolean };
@@ -76,6 +77,8 @@ export type Style = {
     keys: { timing: number[]; velocity: number[] };
     bass: { timing: number[]; velocity: number[] };
   };
+  /** Bass mode only: grime / wave / kuthu drums and bass (see club.ts). */
+  club?: ClubStyle;
 };
 
 /** The one out-of-scale chord, section-relative bars [fromBar, toBar). */
@@ -106,7 +109,7 @@ export type PartContext = {
 const clampVel = (v: number): number => Math.max(1, Math.min(127, Math.round(v)));
 const mod = (n: number, m: number): number => ((n % m) + m) % m;
 
-function note(
+export function note(
   pitch: number,
   startTime: number,
   duration: number,
@@ -133,15 +136,15 @@ const stepsOf = (pattern: boolean[]): number[] =>
   pattern.map((on, i) => (on ? i : -1)).filter((i) => i >= 0);
 
 /** Velocity scaled by how hot the section is. */
-const energy = (ctx: PartContext, base: number): number => base * (0.72 + 0.35 * ctx.intensity);
+export const energy = (ctx: PartContext, base: number): number => base * (0.72 + 0.35 * ctx.intensity);
 
-const has = (ctx: PartContext, kind: MoveKind, bar: number): boolean =>
+export const has = (ctx: PartContext, kind: MoveKind, bar: number): boolean =>
   moveAt(ctx.moves, kind, ctx.startBar + bar) !== undefined;
 
 const slowHarmony = (phase: Phase): boolean =>
   phase === "intro" || phase === "breakdown" || phase === "outro";
 
-const inBorrow = (ctx: PartContext, bar: number): boolean =>
+export const inBorrow = (ctx: PartContext, bar: number): boolean =>
   ctx.borrow !== undefined && bar >= ctx.borrow.fromBar && bar < ctx.borrow.toBar;
 
 /** Scale degree of the chord under bar `bar` of the section. */
@@ -164,7 +167,7 @@ function swingAt(ctx: PartContext, step: number): number {
   return step % 2 === 1 ? ctx.style.swing : 0;
 }
 
-function fold(p: number, low: number, high: number): number {
+export function fold(p: number, low: number, high: number): number {
   while (p >= high) p -= 12;
   while (p < low) p += 12;
   return p;

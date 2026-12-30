@@ -237,6 +237,12 @@ export type SectionBlueprint = {
   /** Alternative names and moods, picked per run so no two tracks read the same. */
   altNames?: string[];
   altMoods?: string[];
+  /** Bass mode: a drop (impact on bar 1, riser before it). */
+  drop?: boolean;
+  /** Bass mode: the hook must come back identical, so no moves that rewrite the tune. */
+  lockHook?: boolean;
+  /** Bass mode: DJ intro/outro, kept steady for mixing (no fills, no automation). */
+  steady?: boolean;
 };
 
 /**
@@ -400,5 +406,103 @@ export const BLUEPRINTS: Record<string, SectionBlueprint> = {
     maybe: { chops: 0.3, air: 0.5 },
     altNames: ["Walk Home", "Last Tram", "Streetlights On", "Long Way Round"],
     altMoods: ["walking home, it was a good day", "streetlights flicker on, you hum the hook", "taking the long way so it lasts"],
+  },
+
+  // --- Bass mode: a song with verses and hooks, phrased for DJs -------------
+  "dj-intro": {
+    id: "dj-intro",
+    name: "Intro",
+    phase: "intro",
+    lengths: [16, 32],
+    mood: "drums only from bar 1, so a DJ can mix it in",
+    intensity: 0.6,
+    roles: ["kick", "drums", "hats"],
+    steady: true,
+  },
+  "verse-1": {
+    id: "verse-1",
+    name: "Verse 1",
+    phase: "groove",
+    lengths: [16, 24, 32],
+    mood: "your bars: drums and bass, the mids left free for the voice",
+    intensity: 0.7,
+    roles: ["kick", "drums", "hats", "bass", "vocal"],
+    maybe: { chords: 0.5, texture: 0.4 },
+  },
+  "verse-2": {
+    id: "verse-2",
+    name: "Verse 2",
+    phase: "groove",
+    lengths: [16, 24, 32],
+    mood: "second verse, the beat knows the room now",
+    intensity: 0.75,
+    roles: ["kick", "drums", "hats", "bass", "vocal"],
+    maybe: { chords: 0.7, texture: 0.4, acid: 0.4 },
+  },
+  "pre-hook": {
+    id: "pre-hook",
+    name: "Pre-Hook",
+    phase: "build",
+    lengths: [8, 16],
+    mood: "the snare rolls, everyone knows what's coming",
+    intensity: 0.65,
+    roles: ["kick", "drums", "hats", "bass", "chords", "chops", "vocal"],
+    maybe: { texture: 0.6 },
+  },
+  "hook-1": {
+    id: "hook-1",
+    name: "Hook",
+    phase: "peak",
+    lengths: [16],
+    mood: "the drop: the hook people sing back",
+    intensity: 1,
+    roles: ["kick", "drums", "hats", "bass", "motif", "chops", "chords", "vocal"],
+    maybe: { texture: 0.5, acid: 0.3 },
+    drop: true,
+    lockHook: true,
+  },
+  "hook-2": {
+    id: "hook-2",
+    name: "Hook 2",
+    phase: "peak",
+    lengths: [16],
+    mood: "same hook, new bassline under it",
+    intensity: 1,
+    roles: ["kick", "drums", "hats", "bass", "motif", "chops", "chords", "vocal"],
+    maybe: { texture: 0.5, air: 0.4, acid: 0.3 },
+    drop: true,
+    lockHook: true,
+  },
+  "switch-up": {
+    id: "switch-up",
+    name: "Switch-Up",
+    phase: "groove",
+    lengths: [8, 16],
+    mood: "the groove flips",
+    intensity: 0.9,
+    roles: ["kick", "drums", "hats", "bass", "chops"],
+  },
+  "hook-final": {
+    id: "hook-final",
+    name: "Final Hook",
+    phase: "peak",
+    lengths: [16, 32],
+    mood: "last time, everything, the whole room sings",
+    intensity: 1,
+    roles: ["kick", "drums", "hats", "bass", "motif", "chops", "chords", "vocal"],
+    maybe: { texture: 0.6, air: 0.8, acid: 0.3 },
+    drop: true,
+    lockHook: true,
+  },
+  "dj-outro": {
+    id: "dj-outro",
+    name: "Outro",
+    phase: "outro",
+    lengths: [16, 32],
+    mood: "the tune leaves, the drums stay for the DJ to mix out",
+    intensity: 0.6,
+    roles: ["kick", "drums", "hats", "bass", "motif", "chops"],
+    exits: { bass: 0.25, motif: 0.5, chops: 0.5 },
+    steady: true,
   },
 };

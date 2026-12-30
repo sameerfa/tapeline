@@ -2,6 +2,21 @@
 
 Last updated: 2026-12-08
 
+## v0.5.0 (2026-12-30): Bass mode (grime, wave, kuthu)
+
+- New mode `bass`: song form (`SONG_FORMS`, `layoutSong`) with verse/pre-hook/
+  hook/switch-up/DJ intro+outro blueprints; layout keeps sections on 8-bar
+  lines, first drop on a 32-bar line, other drops on 16s, total a multiple of 16.
+- `club.ts`: per-flavour kick/drums/hats/bass/chops (grime, wave, kuthu parai
+  triplets), Camelot key for the DJ notes.
+- Moves: `build-roll`, `chant-gap` (last 2 beats of hook bar 8), `bass-switch`
+  (Hook 2 VIP). Hooks are locked: tune-changing moves are skipped, every hook
+  part uses fixed dice, borrowed chords stay out of hooks and DJ sections.
+- Downbeat notes never get humanised into the previous bar (all modes).
+- Cue sheet: "For DJs" box, vocal step with verse and hook bars.
+- Verify in Live: kuthu triplets against your drum samples, 808 slides need
+  glide on in the synth.
+
 ## v0.4.4 (2026-12-21): drop zones + your own synths
 
 - Tracks are now sound source + effects: `drumPads` (a Drum Rack with an

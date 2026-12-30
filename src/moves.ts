@@ -57,7 +57,17 @@ export const MUTING_MOVES: Partial<Record<MoveKind, Role[] | "all">> = {
   "strip-to-motif": ["kick", "drums", "hats", "bass", "acid", "chords", "air"],
   "false-drop": ["kick", "drums", "bass", "acid"],
   "silence-gap": "all",
+  // The last two beats of the bar: the tune drops out, the drums hold, the crowd shouts the hook.
+  "chant-gap": ["bass", "acid", "chords", "texture", "motif", "air", "chops"],
 };
+
+/** Moves that rewrite the tune. Kept out of hooks so every hook is the same hook. */
+const HOOK_LOCKED: MoveKind[] = [
+  "motif-answer", "motif-octave", "acid-mutate", "chord-stabs", "strip-to-motif",
+  "texture-swap", "pointillism", "vocal-chop", "bass-octave-bounce",
+];
+
+export type MoveOptions = { banned?: MoveKind[] };
 
 function roleAt(section: LaidOutSection, role: Role, barInSection: number): boolean {
   if (!section.roles.includes(role)) return false;
@@ -70,7 +80,10 @@ export function scheduleMoves(
   journey: Journey,
   rng: SeededRandom,
   liberties: Liberties,
+  opts: MoveOptions = {},
 ): Move[] {
+  const banned = new Set(opts.banned ?? []);
+  let dropsSoFar = 0;
   const moves: Move[] = [];
   const add = (m: Move): void => {
     moves.push(m);
@@ -99,8 +112,27 @@ export function scheduleMoves(
         add({ kind: "impact", bar: s.startBar, bars: 1, label: id === "moment" ? "impact: THE MOMENT" : "impact", influence: "Skrillex", sectionIndex: index });
       }
     }
-    if (next && (next.blueprint.id === "moment" || next.blueprint.id === "ground" || next.blueprint.id === "second-wind")) {
-      const riserBars = Math.min(8, s.lengthBars);
+    // --- Bass mode: drops, builds, crowd gaps, the VIP switch ----------------
+    if (s.blueprint.drop) {
+      const label = dropsSoFar === 0 ? "THE DROP: the hook lands"
+        : id === "hook-final" ? "last drop: the hook one more time" : "drop: the hook again";
+      add({ kind: "impact", bar: s.startBar, bars: 1, label, influence: "Grime", sectionIndex: index });
+      dropsSoFar++;
+      for (let at = 7; at < s.lengthBars; at += 16) {
+        add({ kind: "chant-gap", bar: s.startBar + at, bars: 1, label: "crowd gap: the tune drops out for two beats, they shout the hook", influence: "5am33r", sectionIndex: index });
+      }
+    }
+    if (id === "hook-2") {
+      add({ kind: "bass-switch", bar: s.startBar, bars: s.lengthBars, label: "VIP switch: same hook, new bassline", influence: "Grime", sectionIndex: index });
+    }
+    if (id === "pre-hook") {
+      const bars = s.lengthBars >= 16 ? 8 : 4;
+      add({ kind: "build-roll", bar: end - bars, bars, label: `snare roll: quarters to 32nds over ${bars} bars`, influence: "Grime", sectionIndex: index });
+    }
+
+    if (next && (next.blueprint.drop || next.blueprint.id === "moment" || next.blueprint.id === "ground" || next.blueprint.id === "second-wind")) {
+      // Drop straight after a drop: a short lift, not an 8-bar riser over the hook.
+      const riserBars = s.blueprint.drop ? 2 : Math.min(8, s.lengthBars);
       add({ kind: "riser", bar: end - riserBars, bars: riserBars, label: `riser (${riserBars} bars)`, influence: "Skrillex", sectionIndex: index });
       if (liberties.silenceBeforeDrop) {
         add({ kind: "silence-gap", bar: end - 1, bars: 1, label: "one beat of total silence", influence: "Skrillex", sectionIndex: index });
@@ -111,6 +143,7 @@ export function scheduleMoves(
     }
 
     // --- Fill every slot so nothing sits still -------------------------------
+    if (s.blueprint.steady) return; // DJ intro/outro: steady for mixing
     const dense = s.blueprint.phase === "groove" || s.blueprint.phase === "peak";
     const slot = liberties.moveEvery;
     let lastKind: MoveKind | null = null;
@@ -136,7 +169,9 @@ export function scheduleMoves(
             return !moves.some((m) => m.bar === bar && (m.kind === "silence-gap" || m.kind === "riser" || m.kind === "false-drop"));
           });
         };
-        const possible = MOVE_DEFS.filter((d) => d.phases.includes(s.blueprint.phase) && barsFor(d).length > 0);
+        const possible = MOVE_DEFS.filter((d) =>
+          d.phases.includes(s.blueprint.phase) && !banned.has(d.kind) &&
+          !(s.blueprint.lockHook && HOOK_LOCKED.includes(d.kind)) && barsFor(d).length > 0);
         // Avoid repeating the last move, unless it's the only thing that fits.
         const fresh = possible.filter((d) => d.kind !== lastKind);
         const candidates = fresh.length > 0 ? fresh : possible;
@@ -228,6 +263,7 @@ export function planAutomation(
   };
 
   for (const s of sections) {
+    if (s.blueprint.steady) continue; // DJs need the intro/outro untouched
     const pool = SECTION_AUTOMATION[s.blueprint.phase].filter((t) => s.roles.includes(t.role));
     const count = Math.min(pool.length, s.blueprint.intensity > 0.5 ? 2 : rng.pick([1, 2]));
     for (const t of rng.shuffle(pool).slice(0, count)) {
@@ -275,8 +311,21 @@ const PHASE_MIX: Record<Phase, string> = {
   outro: "ease the master down 1-2 dB, keep the tail long so it loops back to bar 1",
 };
 
+// Bass mode sections get their own advice (DJ-facing intro/outro, vocal room in verses).
+const ID_MIX: Record<string, string> = {
+  "dj-intro": "DJ intro: drums dry and steady, no filter sweeps or volume rides on the kick: the DJ beatmatches on this",
+  "verse-1": "verse: the mids belong to the voice. Chords low and quiet, cut 1-4 kHz on anything that fights the vocal",
+  "verse-2": "verse: the mids belong to the voice. Chords low and quiet, cut 1-4 kHz on anything that fights the vocal",
+  "pre-hook": "build: high-pass everything but the snare roll up to ~300 Hz over the last 4 bars, let go on the drop",
+  "hook-1": "drop: kick and sub mono and loud, sidechain the bass to the kick, then check it on a phone speaker: the hook has to survive there",
+  "hook-2": "VIP drop: the new bassline sits at the same level as Hook 1's, so the DJ doesn't have to touch the EQ",
+  "hook-final": "last drop: same levels as Hook 1, more layers but no louder. Check in mono",
+  "switch-up": "switch-up: the groove changes, the low end doesn't. Same sub level as the hooks",
+  "dj-outro": "DJ outro: drums at full level to the last bar, no fade: the DJ fades, not you",
+};
+
 export function mixNote(section: LaidOutSection): string {
-  const parts = [PHASE_MIX[section.blueprint.phase]];
+  const parts = [ID_MIX[section.blueprint.id] ?? PHASE_MIX[section.blueprint.phase]];
   const r = new Set(section.roles);
   if (r.has("acid") && r.has("chords")) parts.push("Acid + Chords share the mids: dip Chords 1-2 kHz while Acid plays");
   if (r.has("motif") && r.has("air")) parts.push("Lead on top, Arp 4-6 dB under it");

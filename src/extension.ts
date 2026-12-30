@@ -83,7 +83,7 @@ function parseDialog(raw: string): DialogChoice | null {
     const root = typeof p.root === "number" && p.root >= 0 && p.root <= 11 ? p.root : undefined;
     const mode = typeof p.mode === "string" && p.mode ? p.mode : undefined;
     const bpm = typeof p.bpm === "number" && Number.isFinite(p.bpm) && p.bpm > 0 ? p.bpm : undefined;
-    const trackMode = p.trackMode === "calm" || p.trackMode === "banger" ? p.trackMode : undefined;
+    const trackMode = p.trackMode === "calm" || p.trackMode === "banger" || p.trackMode === "bass" ? p.trackMode : undefined;
     const instruments = p.instruments === "own" ? "own" : "live";
     return {
       seed,
@@ -169,7 +169,10 @@ document.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key==="Esc
 <div><span>Key</span> ${escapeHtml(s.keyLabel)}${s.keyFromLive ? " (from Live's scale)" : ""}</div>
 <div><span>Tempo</span> ${s.bpm} BPM</div>
 <div><span>Length</span> ${s.totalBars} bars · ${escapeHtml(s.durationLabel)}</div>
-<div><span>The Moment</span> bar ${s.momentBar + 1} (${Math.round(s.momentRatio * 100)}% in)</div>
+${set.dj
+    ? `<div><span>First drop</span> bar ${s.momentBar + 1}</div>
+<div><span>For DJs</span> ${escapeHtml(set.dj.camelot)} (${escapeHtml(set.dj.keyName)}) · ${set.dj.introDrumBars} bars drums-only in, ${set.dj.outroDrumBars} out</div>`
+    : `<div><span>The Moment</span> bar ${s.momentBar + 1} (${Math.round(s.momentRatio * 100)}% in)</div>`}
 <div><span>Moves</span> ${s.movesCount} · <span>Automation notes</span> ${s.automationCount}</div>
 <div><span>Seed</span> <span class="seed">${escapeHtml(s.seed)}</span></div>
 <div><span>Borrowed chords</span> ${s.borrowedChords.length ? s.borrowedChords.map((b) => `${escapeHtml(b.label)} at bar ${b.bar + 1}`).join(", ") : "none"}</div>

@@ -306,3 +306,76 @@ describe("tendencies, not rules", () => {
     }
   });
 });
+
+describe("Bass mode (grime, wave, kuthu)", () => {
+  const bass = Array.from({ length: 40 }, (_, i) => generateSet({ seed: `club-${i}`, mode: "bass" }));
+  const DRUMS: Role[] = ["kick", "drums", "hats", "fx"];
+  const tuneBars = (set: GeneratedSet) =>
+    set.clips.filter((c) => !DRUMS.includes(roleOf.get(c.trackName) as Role))
+      .flatMap((c) => c.notes.map((n) => c.startBar + Math.floor(n.startTime / BEATS_PER_BAR)));
+
+  it("is phrased for DJs: 8-bar sections, first drop on a 32-bar line, the rest on 16s", () => {
+    for (const set of bass) {
+      expect(set.sections.every((s) => s.startBar % 8 === 0 && s.lengthBars % 8 === 0)).toBe(true);
+      const drops = set.sections.filter((s) => s.drop);
+      expect(drops.length).toBeGreaterThanOrEqual(3);
+      expect(drops[0]!.startBar % 32).toBe(0);
+      expect(drops.every((d) => d.startBar % 16 === 0)).toBe(true);
+      expect(set.totalBars % 16).toBe(0);
+    }
+  });
+
+  it("opens on a kick and gives DJs drums-only bars to mix in and out", () => {
+    for (const set of bass) {
+      const firstKick = Math.min(...absNotes(set, "kick").map((n) => n.abs));
+      expect(firstKick).toBeLessThan(0.01);
+      const bars = tuneBars(set);
+      expect(Math.min(...bars)).toBeGreaterThanOrEqual(16);
+      expect(set.totalBars - 1 - Math.max(...bars)).toBeGreaterThanOrEqual(8);
+      expect(set.dj!.introDrumBars).toBe(Math.min(...bars));
+      expect(set.dj!.camelot).toMatch(/^(1[0-2]|[1-9])[AB]$/);
+    }
+  });
+
+  it("every hook plays the same lead melody (that's what people sing back)", () => {
+    for (const set of bass) {
+      const hooks = set.sections.filter((s) => s.drop && s.roles.includes("motif"));
+      const tune = (startBar: number) => absNotes(set, "motif")
+        .filter((n) => n.abs >= startBar * BEATS_PER_BAR && n.abs < (startBar + 14) * BEATS_PER_BAR)
+        .map((n) => `${n.pitch}@${Math.round((n.abs - startBar * BEATS_PER_BAR) * 4)}`); // on the 16th grid, ignoring human slop
+      const first = tune(hooks[0]!.startBar);
+      expect(first.length).toBeGreaterThan(8);
+      for (const h of hooks.slice(1)) expect(tune(h.startBar)).toEqual(first);
+    }
+  });
+
+  it("kuthu brings parai triplets, grime and wave stay on the 16th grid", () => {
+    // Gaps between hits cancel out the drummer's lateness: a triplet gap is 1/3 or 2/3 of a beat.
+    const tripletGap = (g: number) => Math.abs(g * 3 - Math.round(g * 3)) < 0.06 && Math.abs(g * 4 - Math.round(g * 4)) > 0.2;
+    const kuthuBreaks = bass.filter((s) => s.sections.some((x) => x.name === "Kuthu Break"));
+    expect(kuthuBreaks.length).toBeGreaterThan(10);
+    for (const set of kuthuBreaks) {
+      const brk = set.sections.find((x) => x.name === "Kuthu Break")!;
+      const inBreak = absNotes(set, "drums").filter((n) => n.abs >= brk.startBar * 4 && n.abs < (brk.startBar + brk.lengthBars) * 4);
+      const times = inBreak.map((n) => n.abs).sort((a, b) => a - b);
+      const gaps = times.slice(1).map((t, k) => t - times[k]!).filter((g) => g > 0.1);
+      expect(gaps.filter(tripletGap).length / gaps.length).toBeGreaterThan(0.5);
+    }
+    expect(new Set(bass.map((s) => s.styleLabel.split(" verses")[0])).size).toBe(3); // all three flavours lead
+    expect(bass.every((s) => s.bpm >= 138 && s.bpm <= 150)).toBe(true);
+  });
+
+  it("no overlapping clips and valid MIDI", () => {
+    for (const set of bass) {
+      for (const track of set.tracks) {
+        const clips = set.clips.filter((c) => c.trackName === track.name).sort((a, b) => a.startBar - b.startBar);
+        for (let k = 1; k < clips.length; k++) expect(clips[k]!.startBar).toBeGreaterThanOrEqual(clips[k - 1]!.startBar + clips[k - 1]!.lengthBars);
+      }
+      for (const c of set.clips) for (const n of c.notes) {
+        expect(n.pitch).toBeGreaterThanOrEqual(0);
+        expect(n.pitch).toBeLessThanOrEqual(127);
+        expect(n.startTime + n.duration).toBeLessThanOrEqual(c.lengthBars * BEATS_PER_BAR + 0.001);
+      }
+    }
+  });
+});
