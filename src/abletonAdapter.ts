@@ -1,6 +1,10 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   DrumChain,
   DrumRack,
+  Simpler,
   type AudioTrack,
   type ExtensionContext,
   type MidiClip,
@@ -9,6 +13,7 @@ import {
   type Track,
 } from "@ableton-extensions/sdk";
 import { BEATS_PER_BAR, type GeneratedSet, type Note, type TrackSpec } from "./types.js";
+import { placeholderFileName, renderPlaceholder, wavBytes } from "./placeholders.js";
 
 type Ctx = ExtensionContext<"1.0.0">;
 type AnyTrack = Track<"1.0.0">;
@@ -102,10 +107,23 @@ async function createTracks(
   return byName;
 }
 
+/** Writes (once) the placeholder hit for a pad and returns its path. */
+function placeholderPath(context: Ctx, label: string): string {
+  const dir = join(context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir(), "placeholders");
+  const path = join(dir, placeholderFileName(label));
+  if (!existsSync(path)) {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path, wavBytes(renderPlaceholder(label)));
+  }
+  return path;
+}
+
 /**
- * A Drum Rack with an empty Simpler on each pad the notes use: drag a
- * sample onto a pad and it plays. (Dropping a whole kit preset on the track
- * also works: the pads follow the standard layout.)
+ * A Drum Rack with a Simpler on each pad the notes use. Each Simpler holds a
+ * placeholder hit named after the pad ("snare", "closed hat"): the SDK can't
+ * rename pads, but a pad shows its sample's name. Drag your sample onto a
+ * pad and it replaces the placeholder. (Dropping a whole kit preset on the
+ * track also works: the pads follow the standard layout.)
  */
 async function buildDrumPads(context: Ctx, track: AnyTrack, spec: TrackSpec): Promise<void> {
   const device = await track.insertDevice("Drum Rack", 0);
@@ -116,7 +134,13 @@ async function buildDrumPads(context: Ctx, track: AnyTrack, spec: TrackSpec): Pr
     const inserted = await rack.insertChain(i);
     const chain = context.getObjectFromHandle(inserted.handle, DrumChain);
     chain.receivingNote = pad.note;
-    await chain.insertDevice("Simpler", 0);
+    const simpler = await chain.insertDevice("Simpler", 0);
+    try {
+      await context.getObjectFromHandle(simpler.handle, Simpler).replaceSample(placeholderPath(context, pad.label));
+    } catch (e) {
+      // An empty Simpler still works as a drop zone.
+      console.error(`[tapeline] no placeholder for ${spec.name} ${pad.label}`, e);
+    }
   }
 }
 

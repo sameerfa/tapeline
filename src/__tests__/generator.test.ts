@@ -379,3 +379,23 @@ describe("Bass mode (grime, wave, kuthu)", () => {
     }
   });
 });
+
+describe("pad placeholders", () => {
+  it("every drum pad gets a valid, named, non-silent WAV", async () => {
+    const { placeholderFileName, renderPlaceholder, wavBytes } = await import("../placeholders.js");
+    const labels = TRACKS.flatMap((t) => t.drumPads ?? []).map((p) => p.label);
+    const names = labels.map(placeholderFileName);
+    expect(new Set(names).size).toBe(names.length); // no two pads share a file
+    expect(names).toContain("low tom or perc.wav");
+    for (const label of labels) {
+      const s = renderPlaceholder(label);
+      const peak = s.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
+      expect(peak).toBeGreaterThan(0.45);
+      expect(peak).toBeLessThanOrEqual(0.5001);
+      expect(Number.isFinite(s.reduce((a, b) => a + b, 0))).toBe(true);
+      const wav = wavBytes(s);
+      expect(String.fromCharCode(...wav.slice(0, 4))).toBe("RIFF");
+      expect(wav.length).toBe(44 + s.length * 2);
+    }
+  });
+});

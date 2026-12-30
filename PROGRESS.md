@@ -2,6 +2,16 @@
 
 Last updated: 2026-12-08
 
+## v0.5.1 (2026-12-30): named drum pads
+
+- The SDK has no setter for chain or device names (checked down to the
+  native bridge: only tracks, clips, scenes, cue points and take lanes).
+  So each pad's Simpler gets a synthesised placeholder hit named after the
+  pad (`placeholders.ts`, written once to `storageDirectory/placeholders/`),
+  loaded with `Simpler.replaceSample`.
+- Verify in Live: does the pad show the sample name after replaceSample, or
+  still "Simpler"? Either way the Simpler shows the file name.
+
 ## v0.5.0 (2026-12-30): Bass mode (grime, wave, kuthu)
 
 - New mode `bass`: song form (`SONG_FORMS`, `layoutSong`) with verse/pre-hook/

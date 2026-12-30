@@ -58,8 +58,8 @@ function setupStep(set: GeneratedSet, t: GeneratedSet["tracks"][number]): string
     const pads = t.drumPads.map((p) => `${noteName(p.note)} ${esc(p.label)}`).join(", ");
     const what = t.role === "fx" ? " Every FX hit in the arrangement then plays by itself." : "";
     return t.drumPads.length === 1
-      ? `${name}: drag a ${esc(t.drumPads[0]!.label)} sample onto the ${noteName(t.drumPads[0]!.note)} pad of the Drum Rack.${what}`
-      : `${name}: drag samples onto the Drum Rack pads <span class="pads">(${pads})</span>.${what}`;
+      ? `${name}: drag a ${esc(t.drumPads[0]!.label)} sample onto the ${noteName(t.drumPads[0]!.note)} pad of the Drum Rack (it holds a placeholder called "${esc(t.drumPads[0]!.label)}").${what}`
+      : `${name}: drag samples onto the Drum Rack pads <span class="pads">(${pads})</span>. Each pad holds a placeholder hit named after it, so you see what goes where, and your sample replaces it.${what}`;
   }
   if (t.role === "chops") {
     return `${name}: drag a vocal (acapella, voice memo, sample) into the Simpler and switch it to <b>Slice</b> mode. Slices play from C1 up, so any vocal becomes the chop pattern.`;
