@@ -7,6 +7,7 @@ import { freshSeed } from "./seed.js";
 import { type Mode } from "./modes.js";
 import { buildCueSheetHtml } from "./cueSheet.js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { writeCueSheetIndex } from "./cueSheetIndex.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -15,6 +16,27 @@ const COMMAND_ID = "tapeline.generate";
 const MENU_TITLE = "Tapeline: Generate 5am33r Track";
 const CUE_COMMAND_ID = "tapeline.cueSheet";
 const CUE_MENU_TITLE = "Tapeline: Cue Sheet Only (no tracks)";
+const LIST_COMMAND_ID = "tapeline.cueSheets";
+const LIST_MENU_TITLE = "Tapeline: Open Cue Sheets";
+
+function cueSheetDir(context: ExtensionContext<"1.0.0">): string {
+  const base = context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir();
+  return join(base, "cue-sheets");
+}
+
+function openInBrowser(path: string): boolean {
+  try {
+    const [cmd, args] = process.platform === "win32"
+      ? ["cmd", ["/c", "start", "", path]]
+      : [process.platform === "darwin" ? "open" : "xdg-open", [path]];
+    spawn(cmd as string, args as string[], { detached: true, stdio: "ignore" }).unref();
+    return true;
+  } catch (e) {
+    console.error(`[tapeline] could not open ${path}`, e);
+    return false;
+  }
+}
+
 
 /**
  * Writes the cue sheet next to the extension's storage and opens it in the
@@ -22,21 +44,16 @@ const CUE_MENU_TITLE = "Tapeline: Cue Sheet Only (no tracks)";
  */
 function saveAndOpenCueSheet(context: ExtensionContext<"1.0.0">, set: GeneratedSet, step: string | null): { path?: string; opened: boolean } {
   try {
-    const base = context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir();
-    const dir = join(base, "cue-sheets");
+    const dir = cueSheetDir(context);
     mkdirSync(dir, { recursive: true });
     const path = join(dir, `${set.seed}.html`);
     writeFileSync(path, buildCueSheetHtml(set, step ? [step] : []), "utf8");
-    let opened = false;
     try {
-      const [cmd, args] = process.platform === "win32"
-        ? ["cmd", ["/c", "start", "", path]]
-        : [process.platform === "darwin" ? "open" : "xdg-open", [path]];
-      spawn(cmd as string, args as string[], { detached: true, stdio: "ignore" }).unref();
-      opened = true;
+      writeCueSheetIndex(dir);
     } catch (e) {
-      console.error("[tapeline] could not open the cue sheet", e);
+      console.error("[tapeline] could not update the cue sheet index", e);
     }
+    const opened = openInBrowser(path);
     console.log(`[tapeline] cue sheet: ${path}`);
     return { path, opened };
   } catch (e) {
@@ -265,9 +282,18 @@ export function activate(activation: ActivationContext) {
   };
   context.commands.registerCommand(COMMAND_ID, () => run(true));
   context.commands.registerCommand(CUE_COMMAND_ID, () => run(false));
+  context.commands.registerCommand(LIST_COMMAND_ID, () => {
+    try {
+      const dir = cueSheetDir(context);
+      mkdirSync(dir, { recursive: true });
+      openInBrowser(writeCueSheetIndex(dir));
+    } catch (e) {
+      console.error("[tapeline] could not open the cue sheets", e);
+    }
+  });
 
   (["MidiTrack", "AudioTrack"] as const).forEach((scope) => {
-    for (const [title, id] of [[MENU_TITLE, COMMAND_ID], [CUE_MENU_TITLE, CUE_COMMAND_ID]] as const) {
+    for (const [title, id] of [[MENU_TITLE, COMMAND_ID], [CUE_MENU_TITLE, CUE_COMMAND_ID], [LIST_MENU_TITLE, LIST_COMMAND_ID]] as const) {
       context.ui
         .registerContextMenuAction(scope, title, id)
         .catch((e: unknown) => console.error(`[tapeline] menu registration failed (${scope})`, e));
