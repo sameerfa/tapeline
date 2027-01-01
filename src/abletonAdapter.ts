@@ -6,6 +6,7 @@ import {
   DrumRack,
   Simpler,
   type AudioTrack,
+  type Device,
   type ExtensionContext,
   type MidiClip,
   type MidiTrack,
@@ -30,7 +31,12 @@ export type ApplyReport = {
   trackOrder: "forward" | "reverse" | "unknown";
   /** Return tracks in the set (sends go to A = reverb, B = delay). */
   returns: number;
+  /** Samples from your library that made it onto pads / Simplers. */
+  samples: { track: string; label: string; path: string }[];
 };
+
+/** Per track name: pad label (or "vocal") -> sample path from your library. */
+export type SamplePicks = Map<string, Map<string, string>>;
 
 function toNoteDescriptions(notes: Note[]): NoteDescription[] {
   return notes.map((n) => ({
@@ -48,9 +54,10 @@ function toNoteDescriptions(notes: Note[]): NoteDescription[] {
  * devices, arrangement clips full of notes, a Session-view
  * JAM scene and locators. One progress dialog, one undo step.
  */
-export async function applyToLive(context: Ctx, set: GeneratedSet): Promise<ApplyReport> {
+export async function applyToLive(context: Ctx, set: GeneratedSet, picks: SamplePicks = new Map()): Promise<ApplyReport> {
   const song = context.application.song;
-  const report: ApplyReport = { failedDevices: [], jamScene: false, trackOrder: "unknown", returns: song.returnTracks.length };
+  const report: ApplyReport = { failedDevices: [], jamScene: false, trackOrder: "unknown", returns: song.returnTracks.length, samples: [] };
+  currentPicks = picks;
 
   await context.ui.withinProgressDialog(
     `Tapeline: ${set.summary.keyLabel}, ${set.bpm} BPM...`,
@@ -107,6 +114,30 @@ async function createTracks(
   return byName;
 }
 
+let currentPicks: SamplePicks = new Map();
+
+/** Loads your sample if one was picked, else the placeholder. Never throws. */
+async function loadIntoSimpler(context: Ctx, simpler: Device<"1.0.0">, spec: TrackSpec, label: string, report: ApplyReport): Promise<void> {
+  const picked = currentPicks.get(spec.name)?.get(label);
+  const device = context.getObjectFromHandle(simpler.handle, Simpler);
+  if (picked) {
+    try {
+      await device.replaceSample(picked);
+      report.samples.push({ track: spec.name, label, path: picked });
+      return;
+    } catch (e) {
+      console.error(`[tapeline] could not load ${picked}, using the placeholder`, e);
+    }
+  }
+  if (label === "vocal") return; // no placeholder vocal: an empty Simpler is the drop zone
+  try {
+    await device.replaceSample(placeholderPath(context, label));
+  } catch (e) {
+    // An empty Simpler still works as a drop zone.
+    console.error(`[tapeline] no placeholder for ${spec.name} ${label}`, e);
+  }
+}
+
 /** Writes (once) the placeholder hit for a pad and returns its path. */
 function placeholderPath(context: Ctx, label: string): string {
   const dir = join(context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir(), "placeholders");
@@ -125,7 +156,7 @@ function placeholderPath(context: Ctx, label: string): string {
  * pad and it replaces the placeholder. (Dropping a whole kit preset on the
  * track also works: the pads follow the standard layout.)
  */
-async function buildDrumPads(context: Ctx, track: AnyTrack, spec: TrackSpec): Promise<void> {
+async function buildDrumPads(context: Ctx, track: AnyTrack, spec: TrackSpec, report: ApplyReport): Promise<void> {
   const device = await track.insertDevice("Drum Rack", 0);
   const rack = context.getObjectFromHandle(device.handle, DrumRack);
   for (let i = 0; i < (spec.drumPads ?? []).length; i++) {
@@ -135,12 +166,7 @@ async function buildDrumPads(context: Ctx, track: AnyTrack, spec: TrackSpec): Pr
     const chain = context.getObjectFromHandle(inserted.handle, DrumChain);
     chain.receivingNote = pad.note;
     const simpler = await chain.insertDevice("Simpler", 0);
-    try {
-      await context.getObjectFromHandle(simpler.handle, Simpler).replaceSample(placeholderPath(context, pad.label));
-    } catch (e) {
-      // An empty Simpler still works as a drop zone.
-      console.error(`[tapeline] no placeholder for ${spec.name} ${pad.label}`, e);
-    }
+    await loadIntoSimpler(context, simpler, spec, pad.label, report);
   }
 }
 
@@ -149,7 +175,7 @@ async function loadDevices(context: Ctx, track: AnyTrack, spec: TrackSpec, repor
   let index = 0;
   if (spec.drumPads?.length) {
     try {
-      await buildDrumPads(context, track, spec);
+      await buildDrumPads(context, track, spec, report);
       index = 1;
     } catch (e) {
       report.failedDevices.push(`${spec.name}: Drum Rack pads`);
@@ -157,8 +183,9 @@ async function loadDevices(context: Ctx, track: AnyTrack, spec: TrackSpec, repor
     }
   } else if (spec.instrument) {
     try {
-      await track.insertDevice(spec.instrument, 0);
+      const inst = await track.insertDevice(spec.instrument, 0);
       index = 1;
+      if (spec.role === "chops") await loadIntoSimpler(context, inst, spec, "vocal", report);
     } catch (e) {
       report.failedDevices.push(`${spec.name}: ${spec.instrument}`);
       console.error(`[tapeline] could not load ${spec.instrument} on ${spec.name}`, e);

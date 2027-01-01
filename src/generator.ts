@@ -547,6 +547,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
       sections: sections.map((s) => ({ name: s.name, startBar: s.startBar, lengthBars: s.lengthBars, mood: s.mood })),
     },
     ...(dj ? { dj } : {}),
+    ...(club ? { flavors: { main: club.flavor, switchTo: club.switchFlavor } } : {}),
   };
 }
 

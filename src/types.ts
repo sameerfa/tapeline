@@ -251,6 +251,8 @@ export type GeneratedSet = {
   summary: Summary;
   /** Bass mode: DJ notes for the cue sheet. */
   dj?: DjNotes;
+  /** Bass mode: the flavour of verses/hooks and of the switch-up. */
+  flavors?: { main: string; switchTo: string };
 };
 
 /** What the extension passes into the pure generator. */

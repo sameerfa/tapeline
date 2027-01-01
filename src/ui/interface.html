@@ -27,6 +27,7 @@
       const trackMode = document.getElementById("trackMode").value;
       closeWith({
         instruments: document.getElementById("instruments").value,
+        samples: document.getElementById("samples").value,
         trackMode: trackMode === "" ? null : trackMode,
         seed: document.getElementById("seed").value.trim(),
         root: root === "" ? null : parseInt(root, 10),
@@ -122,6 +123,14 @@
     <select class="input" id="instruments">
       <option value="live">Pick Live synths for me</option>
       <option value="own">Leave synth tracks empty: I'll load mine (Serum, Diva...)</option>
+    </select>
+  </label>
+
+  <label class="label" for="samples">
+    <span>Drum and FX sounds</span>
+    <select class="input" id="samples">
+      <option value="library">From my sample library (Tapeline picks per pad)</option>
+      <option value="placeholders">Placeholders named after each pad</option>
     </select>
   </label>
 

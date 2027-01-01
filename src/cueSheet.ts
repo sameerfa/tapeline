@@ -92,7 +92,11 @@ function synthStep(set: GeneratedSet): string | null {
 }
 
 /** `firstSteps` go to the top of the setup steps (e.g. "set Live's scale to ..."). */
-export function buildCueSheetHtml(set: GeneratedSet, firstSteps: string[] = []): string {
+export function buildCueSheetHtml(
+  set: GeneratedSet,
+  firstSteps: string[] = [],
+  samples: { track: string; label: string; path: string }[] = [],
+): string {
   const s = set.summary;
   const hasFx = set.band.includes("fx");
   const mix = new Map(set.mixNotes.map((m) => [set.sections[m.sectionIndex]?.startBar ?? -1, m.text]));
@@ -232,6 +236,7 @@ ul,ol{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 .step{display:inline-block;min-width:20px;color:var(--job);font-weight:700}
 .hint{color:var(--dim);font-size:12.5px;margin-top:10px}
 .pads{color:var(--dim)}
+ul.samples{gap:3px;font-size:13px}
 </style></head><body>
 <h1>Cue sheet · ${esc(s.modeName)} · ${esc(s.journeyName)}</h1>
 <p class="meta"><b>${esc(s.keyLabel)}</b> · <b>${s.bpm} BPM</b> · ${s.totalBars} bars · ${esc(s.durationLabel)} · seed <span class="seed">${esc(s.seed)}</span></p>
@@ -244,6 +249,7 @@ ul,ol{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 <div class="bar"><div class="progress"><i id="p"></i></div><span id="pc"></span><button id="jobs">Only my jobs</button></div>
 ${djBox}
 <div class="start"><h3>Set up your sounds, step by step</h3><ol>${setupSteps.map((t, i) => `<li>${checkbox(`start-${i}`, `<span class="step">${i + 1}</span>${t}`)}</li>`).join("")}</ol>
+${samples.length ? `<h3 style="margin-top:14px">Loaded from your sample library</h3><ul class="samples">${samples.map((x) => `<li><b>${esc(x.track)}</b> · ${esc(x.label)}: <span class="pads">${esc(x.path)}</span></li>`).join("")}</ul>` : ""}
 <p class="hint">Every sample track is already wired: drop a sample on a pad or into a Simpler and it plays the notes Tapeline wrote. Effects sit after the sound source, so swapping synths keeps them.</p></div>
 ${sectionsHtml}
 <script>

@@ -399,3 +399,40 @@ describe("pad placeholders", () => {
     }
   });
 });
+
+describe("your sample library", () => {
+  it("sorts files into pads by folder and name, keeping loops and rolls off the pads", async () => {
+    const { classify } = await import("../library.js");
+    expect(classify("DRUMS/Kicks/Techhouse Kicks/Kick 11.wav", 200_000)).toEqual(["kick"]);
+    expect(classify("DRUMS/Kicks/Techhouse Kicks/Kick 11.wav.asd")).toEqual([]);
+    expect(classify("DRUMS/Snares/Rim/PRRIMS1.wav", 50_000)).toContain("rim");
+    expect(classify("DRUMS/Snares/Rim/PRRIMS1.wav", 50_000)).not.toContain("snare");
+    expect(classify("DRUMS/Cymbals/Hihats Closed/Closed Hihat Hard/VMH1 Closed Hats 015.wav", 90_000)).toEqual(["closed hat"]);
+    expect(classify("DRUMS/Cymbals/Hihats Open/Open Hihat Soft/oh 3.wav", 300_000)).toEqual(["open hat"]);
+    expect(classify("Indian Samples/Earth Moments Indian Street Drummers WAV/EM_INDIAN STREET DRUMMERS_ONE SHOTS/EM_THAPPU_PARAI_GROUP_ONE SHOT_03.wav", 400_000)).toEqual(["parai"]);
+    expect(classify("Indian Samples/Earth Moments Indian Street Drummers WAV/EM_INDIAN STREET DRUMMERS_ONE SHOTS/EM_THAPPU_PARAI_ROLLS_ONE SHOT_02.wav", 400_000)).toEqual([]);
+    expect(classify("Indian Samples/14 Indian  Dholak  Bass/Tempo 110/4'4  Fills Triplet Samples/bassdholak110Fill 01.wav", 300_000)).toEqual([]);
+    expect(classify("World Wav Sound Library/Slate Digital Omnivox Vocal Sample Pack/Phrases/Phrase 12.wav", 900_000)).toEqual(["vocal"]);
+    expect(classify("DRUMS/Kicks/Top Kicks/huge.wav", 40_000_000)).toEqual([]);
+  });
+
+  it("kuthu tracks get parai on the toms; picks are recallable and never repeat a file", async () => {
+    const { pickSamples } = await import("../library.js");
+    const lib = [
+      { path: "/s/DRUMS/Toms/Tom 1.wav", size: 1, cats: ["tom"] },
+      { path: "/s/DRUMS/Toms/Tom 2.wav", size: 1, cats: ["tom"] },
+      { path: "/s/Indian/EM_THAPPU_PARAI_GROUP_ONE SHOT_03.wav", size: 1, cats: ["parai"] },
+      { path: "/s/Indian/DHGOEL_thavil_one_shot_05_snare.wav", size: 1, cats: ["thavil"] },
+    ];
+    const labels = ["low tom / perc", "high tom / perc"];
+    const kuthuSet = Array.from({ length: 20 }, (_, i) => generateSet({ seed: `club-${i}`, mode: "bass" }))
+      .find((s) => s.flavors?.main === "kuthu" || s.flavors?.switchTo === "kuthu")!;
+    const plainSet = sets[0]!;
+    const k = pickSamples(lib, labels, kuthuSet, "Drums");
+    expect(k.map((p) => p.path)).toEqual([lib[2]!.path, lib[3]!.path]);
+    const plain = pickSamples(lib, labels, plainSet, "Drums");
+    expect(plain.every((p) => p.path.includes("/Toms/"))).toBe(true);
+    expect(new Set(plain.map((p) => p.path)).size).toBe(2);
+    expect(pickSamples(lib, labels, plainSet, "Drums")).toEqual(plain);
+  });
+});

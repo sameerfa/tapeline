@@ -197,6 +197,17 @@ Break: the beat flips into parai triplets), the final hook and a DJ outro.
 - Your vocal: the setup steps say which bars are verses (mids kept clear) and
   which are hooks. "Surprise me" still picks Calm or Banger; Bass is on request.
 
+**Your sample library on the pads.** With "Drum and FX sounds: From my
+sample library" (the default), every Drum Rack pad, the FX pads and the Vocal
+Chops Simpler get a sample from `/Volumes/5am33r/Samples`, picked per run by
+folder and file name (kicks from kick folders, closed hats from closed-hat
+folders...). Calm leans on soft/real/vintage folders, Banger on house/EDM,
+Bass mode on trap/hip-hop; kuthu tracks put parai and thavil/dholak one-shots
+on the tom pads. Same seed, same samples. The first run indexes the drive
+(~10 s), then it's cached for a week (`sample-index.json` in the extension's
+storage). Drive unplugged: placeholders. Another location: set `sampleRoot`
+in `settings.json`. The cue sheet lists every sample it loaded.
+
 ## Requirements
 
 - **Ableton Live 12.4.5 Suite Beta** or later, with **Developer Mode** on

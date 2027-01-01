@@ -8,6 +8,9 @@ import { type Mode } from "./modes.js";
 import { buildCueSheetHtml } from "./cueSheet.js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { writeCueSheetIndex } from "./cueSheetIndex.js";
+import { pickSamples, type SampleEntry } from "./library.js";
+import { loadLibrary } from "./sampleScan.js";
+import { type SamplePicks } from "./abletonAdapter.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -42,12 +45,40 @@ function openInBrowser(path: string): boolean {
  * Writes the cue sheet next to the extension's storage and opens it in the
  * default browser, so it can sit beside Live (dialogs would block Live).
  */
-function saveAndOpenCueSheet(context: ExtensionContext<"1.0.0">, set: GeneratedSet, step: string | null): { path?: string; opened: boolean } {
+/** Picks one library sample per pad (and a vocal for the chop Simpler). */
+async function samplePicks(context: ExtensionContext<"1.0.0">, set: GeneratedSet, root: string): Promise<{ picks: SamplePicks; note?: string }> {
+  const picks: SamplePicks = new Map();
+  let library: SampleEntry[] | null = null;
+  try {
+    const cache = join(context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir(), "sample-index.json");
+    library = (await context.ui.withinProgressDialog("Tapeline: reading your sample library...", { progress: 0 }, async (update) => {
+      await update("Indexing samples (only slow the first time)...", 10);
+      return loadLibrary(root, cache);
+    })) as SampleEntry[] | null;
+  } catch (e) {
+    console.error("[tapeline] could not read the sample library", e);
+  }
+  if (!library) return { picks, note: `Sample library not found at ${root} (drive unplugged?): the pads got placeholders` };
+  for (const t of set.tracks) {
+    const labels = t.drumPads?.map((p) => p.label) ?? (t.role === "chops" ? ["vocal"] : []);
+    if (labels.length === 0) continue;
+    const chosen = pickSamples(library, labels, set, t.name);
+    if (chosen.length > 0) picks.set(t.name, new Map(chosen.map((c) => [c.label, c.path])));
+  }
+  return { picks };
+}
+
+function saveAndOpenCueSheet(
+  context: ExtensionContext<"1.0.0">,
+  set: GeneratedSet,
+  step: string | null,
+  samples: { track: string; label: string; path: string }[] = [],
+): { path?: string; opened: boolean } {
   try {
     const dir = cueSheetDir(context);
     mkdirSync(dir, { recursive: true });
     const path = join(dir, `${set.seed}.html`);
-    writeFileSync(path, buildCueSheetHtml(set, step ? [step] : []), "utf8");
+    writeFileSync(path, buildCueSheetHtml(set, step ? [step] : [], samples), "utf8");
     try {
       writeCueSheetIndex(dir);
     } catch (e) {
@@ -66,10 +97,16 @@ function dataUrl(html: string): string {
   return `data:text/html,${encodeURIComponent(html)}`;
 }
 
-type DialogChoice = { seed: string; trackMode?: Mode; instruments: "live" | "own"; root?: number; mode?: string; bpm?: number };
+type DialogChoice = { seed: string; trackMode?: Mode; instruments: "live" | "own"; samples: "library" | "placeholders"; root?: number; mode?: string; bpm?: number };
 
 /** Small settings file in the extension's storage, so choices stick between runs. */
-type Settings = { instruments?: "live" | "own" };
+type Settings = {
+  instruments?: "live" | "own";
+  samples?: "library" | "placeholders";
+  /** Where your samples live. Edit settings.json to point somewhere else. */
+  sampleRoot?: string;
+};
+const DEFAULT_SAMPLE_ROOT = "/Volumes/5am33r/Samples";
 function settingsPath(context: ExtensionContext<"1.0.0">): string {
   return join(context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir(), "settings.json");
 }
@@ -102,9 +139,11 @@ function parseDialog(raw: string): DialogChoice | null {
     const bpm = typeof p.bpm === "number" && Number.isFinite(p.bpm) && p.bpm > 0 ? p.bpm : undefined;
     const trackMode = p.trackMode === "calm" || p.trackMode === "banger" || p.trackMode === "bass" ? p.trackMode : undefined;
     const instruments = p.instruments === "own" ? "own" : "live";
+    const samples = p.samples === "placeholders" ? "placeholders" : "library";
     return {
       seed,
       instruments,
+      samples,
       ...(trackMode ? { trackMode } : {}),
       ...(root !== undefined ? { root } : {}),
       ...(mode ? { mode } : {}),
@@ -247,13 +286,14 @@ export function activate(activation: ActivationContext) {
   const run = (buildTracks: boolean): void => {
     void (async () => {
       const settings = loadSettings(context);
-      const html = settings.instruments === "own"
+      let html = settings.instruments === "own"
         ? dialogHtml.replace('<option value="own">', '<option value="own" selected>')
         : dialogHtml;
+      if (settings.samples === "placeholders") html = html.replace('<option value="placeholders">', '<option value="placeholders" selected>');
       const raw = await context.ui.showModalDialog(dataUrl(html), 400, 520);
       const choice = parseDialog(raw);
       if (!choice) return; // cancelled
-      saveSettings(context, { ...settings, instruments: choice.instruments });
+      saveSettings(context, { ...settings, instruments: choice.instruments, samples: choice.samples });
 
       const liveScale = readLiveScale(context);
       const key = {
@@ -275,8 +315,11 @@ export function activate(activation: ActivationContext) {
         saveAndOpenCueSheet(context, set, step);
         return;
       }
-      const report = await applyToLive(context, set);
-      const cue = saveAndOpenCueSheet(context, set, step);
+      const sampleRoot = settings.sampleRoot ?? DEFAULT_SAMPLE_ROOT;
+      const picks = choice.samples === "library" ? await samplePicks(context, set, sampleRoot) : { picks: new Map() as SamplePicks };
+      const report = await applyToLive(context, set, picks.picks);
+      if (picks.note) report.failedDevices.push(picks.note);
+      const cue = saveAndOpenCueSheet(context, set, step, report.samples.map((s) => ({ ...s, path: s.path.startsWith(sampleRoot) ? s.path.slice(sampleRoot.length + 1) : s.path })));
       await context.ui.showModalDialog(dataUrl(buildSummaryHtml(set, report, cue, step)), 520, 640);
     })().catch((e: unknown) => console.error("[tapeline]", e));
   };

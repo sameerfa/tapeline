@@ -2,6 +2,20 @@
 
 Last updated: 2026-12-08
 
+## v0.6.0 (2027-01-01): your sample library
+
+- `library.ts` (pure): `classify()` sorts files into pad categories by path
+  (one-shots only for drum pads; loops, fills and rolls stay off), and
+  `pickSamples()` picks per run, weighted by mode taste and the curated
+  DRUMS folder, seeded by set seed + track + pad.
+- `sampleScan.ts`: walks the library, stats only name-matched files, caches
+  the index for 7 days. On /Volumes/5am33r/Samples: 19,448 usable files,
+  ~9 s first scan, 0.03 s cached.
+- Dialog: "Drum and FX sounds" (library / placeholders), remembered.
+- Vocal Chops Simpler gets a vocal phrase (phrases/hooks weighted up).
+- Verify in Live: replaceSample from /Volumes works, and pads show the
+  sample name.
+
 ## v0.5.1 (2026-12-30): named drum pads
 
 - The SDK has no setter for chain or device names (checked down to the
