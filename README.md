@@ -208,6 +208,22 @@ on the tom pads. Same seed, same samples. The first run indexes the drive
 storage). Drive unplugged: placeholders. Another location: set `sampleRoot`
 in `settings.json`. The cue sheet lists every sample it loaded.
 
+**Your MIDI packs.** The same scan reads the producer MIDI packs on the
+drive (Unison MIDI Chord Pack, Slate Digital progressions, Unison Essential
+MIDI Basslines...). Most runs take one of those progressions with its real
+voicings, fitted into the run's key and scale; some runs play one of your
+basslines' grooves on the chords. Full-song MIDI (the `/Volumes/5am33r/MIDI`
+folder: covers of real songs) is left alone on purpose.
+
+**LLM judge (optional).** Right-click → Tapeline: Open Settings, paste an
+Anthropic API key into `anthropicApiKey`. Then, when you're online, one call
+per track sees the track (mode, key, BPM, sections, moods) plus shortlists
+of your samples and progressions, and picks a kit that belongs together, the
+progression that fits, and a title. It judges by pack/folder/file names (it
+can't hear). Its picks are saved per seed, so recalling a track gives the
+same track. No key, offline or a bad answer: the rule-based picks stand.
+`judge: "off"` turns it off; `judgeModel` picks the model.
+
 ## Requirements
 
 - **Ableton Live 12.4.5 Suite Beta** or later, with **Developer Mode** on

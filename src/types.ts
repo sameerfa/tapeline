@@ -3,6 +3,7 @@
 
 import { type Liberties } from "./liberties.js";
 import { type Mode } from "./modes.js";
+import { type MidiBook } from "./midiBook.js";
 
 /** Beats per bar. The SDK exposes no time-signature setter, so we assume 4/4. */
 export const BEATS_PER_BAR = 4;
@@ -253,6 +254,12 @@ export type GeneratedSet = {
   dj?: DjNotes;
   /** Bass mode: the flavour of verses/hooks and of the switch-up. */
   flavors?: { main: string; switchTo: string };
+  /** What came from your MIDI packs this run. */
+  fromMidi?: { progression?: string; bassline?: string };
+  /** Track title (from the LLM judge, when it ran). */
+  title?: string;
+  /** The LLM judge's pick, when it ran: which model, and why. */
+  judge?: { model: string; why?: string };
 };
 
 /** What the extension passes into the pure generator. */
@@ -268,4 +275,8 @@ export type TapelineParams = {
   /** Typed into the dialog. Wins over Live's scale and the seed. */
   bpm?: number;
   key?: { root?: number; mode?: string };
+  /** Progressions and bass grooves from your MIDI packs. */
+  midiBook?: MidiBook;
+  /** Overrides the seed's pick from the book (the LLM judge's choice), by id. */
+  picks?: { progression?: string };
 };

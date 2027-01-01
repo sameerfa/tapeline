@@ -73,32 +73,53 @@ function tasteFor(set: GeneratedSet): RegExp {
 
 export type PadPick = { label: string; path: string };
 
+function weightFor(cat: string, e: SampleEntry, taste: RegExp): number {
+  const p = e.path.toLowerCase();
+  if (cat === "vocal") {
+    // Slice mode needs a phrase, not a single syllable.
+    return (/phrase|acapella|a cappella|hook|chant|mantra|lyric/.test(p) ? 6 : 1) * (e.size < 300 * 1024 ? 0.15 : 1);
+  }
+  return (taste.test(p) ? 4 : 1) * (/(^|\/)drums\//.test(p) ? 2 : 1) * (/one ?-?shot|\bhits?\b/.test(p) ? 2 : 1);
+}
+
 /**
- * Picks one sample per label. Weighted toward the track's taste and the
- * curated DRUMS folder; never the same file twice in one track.
+ * Up to `n` different files for one pad, most likely first (weighted by the
+ * track's taste and the curated DRUMS folder). The first one is the pick
+ * when no LLM judge runs; the judge gets the whole shortlist.
  */
-export function pickSamples(library: SampleEntry[], labels: string[], set: GeneratedSet, scope: string): PadPick[] {
+export function candidatesFor(
+  library: SampleEntry[],
+  label: string,
+  set: GeneratedSet,
+  scope: string,
+  n: number,
+  used: Set<string> = new Set(),
+): SampleEntry[] {
   const kuthu = set.flavors?.main === "kuthu" || set.flavors?.switchTo === "kuthu";
   const taste = tasteFor(set);
-  const used = new Set<string>();
+  const rng = new SeededRandom(`${set.seed}:sample:${scope}:${label}`);
+  for (const cat of categoriesFor(label, kuthu)) {
+    let pool = library.filter((e) => e.cats.includes(cat) && !used.has(e.path));
+    if (pool.length === 0) continue;
+    const out: SampleEntry[] = [];
+    while (out.length < n && pool.length > 0) {
+      const pick = rng.weighted(pool, (e) => weightFor(cat, e, taste));
+      out.push(pick);
+      pool = pool.filter((e) => e !== pick);
+    }
+    return out;
+  }
+  return [];
+}
+
+/** One sample per label; never the same file twice in one track. */
+export function pickSamples(library: SampleEntry[], labels: string[], set: GeneratedSet, scope: string, used: Set<string> = new Set()): PadPick[] {
   const out: PadPick[] = [];
   for (const label of labels) {
-    const rng = new SeededRandom(`${set.seed}:sample:${scope}:${label}`);
-    for (const cat of categoriesFor(label, kuthu)) {
-      const pool = library.filter((e) => e.cats.includes(cat) && !used.has(e.path));
-      if (pool.length === 0) continue;
-      const pick = rng.weighted(pool, (e) => {
-        const p = e.path.toLowerCase();
-        if (cat === "vocal") {
-          // Slice mode needs a phrase, not a single syllable.
-          return (/phrase|acapella|a cappella|hook|chant|mantra|lyric/.test(p) ? 6 : 1) * (e.size < 300 * 1024 ? 0.15 : 1);
-        }
-        return (taste.test(p) ? 4 : 1) * (/(^|\/)drums\//.test(p) ? 2 : 1) * (/one ?-?shot|\bhits?\b/.test(p) ? 2 : 1);
-      });
-      used.add(pick.path);
-      out.push({ label, path: pick.path });
-      break;
-    }
+    const [pick] = candidatesFor(library, label, set, scope, 1, used);
+    if (!pick) continue;
+    used.add(pick.path);
+    out.push({ label, path: pick.path });
   }
   return out;
 }

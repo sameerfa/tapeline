@@ -2,6 +2,21 @@
 
 Last updated: 2026-12-08
 
+## v0.7.0 (2027-01-01): MIDI packs + LLM judge
+
+- `midi.ts`: small SMF reader. `midiBook.ts`: progressions (key from pack
+  folder/file names, chords = notes starting together), bass grooves (2
+  bars), fitted to the run's key: roots -> degrees, voicings snapped to the
+  scale. Generator takes `midiBook` + `picks.progression`; own dice
+  (`seed:midi`), so the rest of the seed is untouched.
+- Drive scan finds 253 progressions and 12 basslines; 44 of 60 runs use a
+  progression, 26 a bassline. Bass mode keeps its club bass.
+- `judge.ts`: one Messages API call (default model claude-sonnet-5-5), JSON
+  answer validated (out-of-range picks dropped). Picks cached per seed in
+  `storageDirectory/judge/`. Menu: Tapeline: Open Settings.
+- Not yet tested against the live API (no key here, no internet in the
+  test VM). The offline path is tested: it falls back to the rules.
+
 ## v0.6.0 (2027-01-01): your sample library
 
 - `library.ts` (pure): `classify()` sorts files into pad categories by path

@@ -6,10 +6,12 @@ import { type GeneratedSet, type TapelineParams } from "./types.js";
 import { freshSeed } from "./seed.js";
 import { type Mode } from "./modes.js";
 import { buildCueSheetHtml } from "./cueSheet.js";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { writeCueSheetIndex } from "./cueSheetIndex.js";
-import { pickSamples, type SampleEntry } from "./library.js";
-import { loadLibrary } from "./sampleScan.js";
+import { candidatesFor, type SampleEntry } from "./library.js";
+import { loadLibrary, type Library } from "./sampleScan.js";
+import { askJudge } from "./judge.js";
+import { SeededRandom } from "./random.js";
 import { type SamplePicks } from "./abletonAdapter.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +22,8 @@ const MENU_TITLE = "Tapeline: Generate 5am33r Track";
 const CUE_COMMAND_ID = "tapeline.cueSheet";
 const CUE_MENU_TITLE = "Tapeline: Cue Sheet Only (no tracks)";
 const LIST_COMMAND_ID = "tapeline.cueSheets";
+const SETTINGS_COMMAND_ID = "tapeline.settings";
+const SETTINGS_MENU_TITLE = "Tapeline: Open Settings";
 const LIST_MENU_TITLE = "Tapeline: Open Cue Sheets";
 
 function cueSheetDir(context: ExtensionContext<"1.0.0">): string {
@@ -45,27 +49,122 @@ function openInBrowser(path: string): boolean {
  * Writes the cue sheet next to the extension's storage and opens it in the
  * default browser, so it can sit beside Live (dialogs would block Live).
  */
-/** Picks one library sample per pad (and a vocal for the chop Simpler). */
-async function samplePicks(context: ExtensionContext<"1.0.0">, set: GeneratedSet, root: string): Promise<{ picks: SamplePicks; note?: string }> {
-  const picks: SamplePicks = new Map();
-  let library: SampleEntry[] | null = null;
+const storageDir = (context: ExtensionContext<"1.0.0">): string =>
+  context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir();
+
+async function withinProgress<T>(context: ExtensionContext<"1.0.0">, text: string, fn: () => Promise<T>): Promise<T> {
+  return (await context.ui.withinProgressDialog(text, { progress: 0 }, async (update) => {
+    await update(text, 20);
+    return fn();
+  })) as T;
+}
+
+/** What the judge chose for a seed, saved so recalling the seed gives the same track. */
+type JudgeCache = { model: string; pads: Record<string, string>; progression?: string; title?: string; why?: string };
+const slotOf = (track: string, label: string): string => `${track} · ${label}`;
+
+/**
+ * Everything that decides sounds and harmony: your sample library, your MIDI
+ * packs, and the LLM judge (when there's a key and internet). Returns the
+ * final set and the sample per pad.
+ */
+async function planTrack(
+  context: ExtensionContext<"1.0.0">,
+  params: TapelineParams,
+  settings: Settings,
+  useSamples: boolean,
+  mayAskJudge: boolean,
+): Promise<{ set: GeneratedSet; picks: SamplePicks; notes: string[]; root: string }> {
+  const root = settings.sampleRoot ?? DEFAULT_SAMPLE_ROOT;
+  const notes: string[] = [];
+  let lib: Library | null = null;
   try {
-    const cache = join(context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir(), "sample-index.json");
-    library = (await context.ui.withinProgressDialog("Tapeline: reading your sample library...", { progress: 0 }, async (update) => {
-      await update("Indexing samples (only slow the first time)...", 10);
-      return loadLibrary(root, cache);
-    })) as SampleEntry[] | null;
+    lib = await withinProgress(context, "Tapeline: reading your samples and MIDI packs (slow only the first time)...", () =>
+      loadLibrary(root, join(storageDir(context), "sample-index.json")));
   } catch (e) {
     console.error("[tapeline] could not read the sample library", e);
   }
-  if (!library) return { picks, note: `Sample library not found at ${root} (drive unplugged?): the pads got placeholders` };
-  for (const t of set.tracks) {
-    const labels = t.drumPads?.map((p) => p.label) ?? (t.role === "chops" ? ["vocal"] : []);
-    if (labels.length === 0) continue;
-    const chosen = pickSamples(library, labels, set, t.name);
-    if (chosen.length > 0) picks.set(t.name, new Map(chosen.map((c) => [c.label, c.path])));
+  if (!lib) notes.push(`Library not found at ${root} (drive unplugged?): ${useSamples ? "placeholders on the pads, " : ""}no chords from your MIDI packs`);
+
+  const cachePath = join(storageDir(context), "judge", `${params.seed}.json`);
+  let judged: JudgeCache | null = null;
+  try {
+    judged = JSON.parse(readFileSync(cachePath, "utf8")) as JudgeCache;
+  } catch {
+    // never judged
   }
-  return { picks };
+  const make = (progression?: string): GeneratedSet =>
+    generateSet({ ...params, ...(lib ? { midiBook: lib.book } : {}), ...(progression ? { picks: { progression } } : {}) });
+  let set = make(judged?.progression);
+
+  // Shortlists per pad; the first entry is the pick when no judge runs.
+  const slots: { track: string; label: string; candidates: SampleEntry[] }[] = [];
+  if (useSamples && lib) {
+    for (const t of set.tracks) {
+      const labels = t.drumPads?.map((p) => p.label) ?? (t.role === "chops" ? ["vocal"] : []);
+      for (const label of labels) slots.push({ track: t.name, label, candidates: candidatesFor(lib.samples, label, set, t.name, 10) });
+    }
+  }
+
+  const apiKey = settings.anthropicApiKey?.trim();
+  if (!judged && mayAskJudge && settings.judge !== "off") {
+    if (!apiKey) {
+      notes.push("LLM judge: off. To turn it on, put your Anthropic API key in Tapeline: Open Settings");
+    } else if (lib) {
+      const rel = (p: string): string => (p.startsWith(root) ? p.slice(root.length + 1) : p);
+      const bright = set.key.intervals[2] === 4;
+      const progressions = new SeededRandom(`${set.seed}:judge`)
+        .shuffle(lib.book.progressions.filter((p) => p.minor !== bright))
+        .slice(0, 16)
+        .map((p) => ({ id: p.id, name: p.name }));
+      const pads = slots.filter((x) => x.candidates.length > 0).map((x) => ({ slot: slotOf(x.track, x.label), candidates: x.candidates.map((c) => rel(c.path)) }));
+      const model = settings.judgeModel?.trim() || DEFAULT_JUDGE_MODEL;
+      const result = await withinProgress(context, `Tapeline: the LLM judge (${model}) is picking your sounds...`, () =>
+        askJudge({ set, pads, progressions }, { apiKey, model }));
+      if (result.answer) {
+        const a = result.answer;
+        judged = {
+          model,
+          pads: Object.fromEntries(Object.entries(a.pads).map(([slot, i]) => [slot, slots.find((x) => slotOf(x.track, x.label) === slot)?.candidates[i]?.path ?? ""])),
+          ...(a.progression ? { progression: a.progression } : {}),
+          ...(a.title ? { title: a.title } : {}),
+          ...(a.why ? { why: a.why } : {}),
+        };
+        try {
+          mkdirSync(join(cachePath, ".."), { recursive: true });
+          writeFileSync(cachePath, JSON.stringify(judged, null, 2), "utf8");
+        } catch (e) {
+          console.error("[tapeline] could not save the judge's picks", e);
+        }
+        if (a.progression) set = make(a.progression);
+      } else {
+        notes.push(`LLM judge: skipped (${result.error ?? "no answer"}), Tapeline picked by itself`);
+      }
+    }
+  }
+
+  // The judge's choice where it made one (and the file is still there), else
+  // the shortlist's first. Never the same file twice in one track.
+  const picks: SamplePicks = new Map();
+  const used = new Set<string>();
+  for (const x of slots) {
+    const preferred = judged?.pads[slotOf(x.track, x.label)];
+    const options = [...(preferred && existsSync(preferred) ? [preferred] : []), ...x.candidates.map((c) => c.path)];
+    const path = options.find((p) => !used.has(p));
+    if (!path) continue;
+    used.add(path);
+    if (!picks.has(x.track)) picks.set(x.track, new Map());
+    picks.get(x.track)!.set(x.label, path);
+  }
+  if (judged) {
+    set = {
+      ...set,
+      judge: { model: judged.model, ...(judged.why ? { why: judged.why } : {}) },
+      ...(judged.title ? { title: judged.title } : {}),
+      ...(judged.title && set.dj ? { dj: { ...set.dj, fileName: set.dj.fileName.replace("Track Name", judged.title) } } : {}),
+    };
+  }
+  return { set, picks, notes, root };
 }
 
 function saveAndOpenCueSheet(
@@ -103,10 +202,16 @@ type DialogChoice = { seed: string; trackMode?: Mode; instruments: "live" | "own
 type Settings = {
   instruments?: "live" | "own";
   samples?: "library" | "placeholders";
-  /** Where your samples live. Edit settings.json to point somewhere else. */
+  /** Where your samples and MIDI packs live. */
   sampleRoot?: string;
+  /** "auto": ask the LLM judge when there's a key and internet. "off": never. */
+  judge?: "auto" | "off";
+  judgeModel?: string;
+  /** Your Anthropic API key (console.anthropic.com). Stays in this file, on your Mac. */
+  anthropicApiKey?: string;
 };
 const DEFAULT_SAMPLE_ROOT = "/Volumes/5am33r/Samples";
+const DEFAULT_JUDGE_MODEL = "claude-sonnet-5-5";
 function settingsPath(context: ExtensionContext<"1.0.0">): string {
   return join(context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir(), "settings.json");
 }
@@ -172,7 +277,7 @@ function scaleStep(set: GeneratedSet, live: TapelineParams["liveScale"]): string
   return `In Live, ${turnOn}set the scale to ${set.key.label} (Scale chooser, top left). Tapeline can't set it for you: the SDK can only read it. Then the piano roll highlights the right notes for editing.`;
 }
 
-function buildSummaryHtml(set: GeneratedSet, report: ApplyReport, cue: { path?: string; opened: boolean }, step: string | null): string {
+function buildSummaryHtml(set: GeneratedSet, report: ApplyReport, cue: { path?: string; opened: boolean }, step: string | null, notes: string[] = []): string {
   const s = set.summary;
   const rows = s.sections
     .map(
@@ -219,7 +324,7 @@ if(window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.l
 else if(window.chrome&&window.chrome.webview)window.chrome.webview.postMessage(m);}
 document.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key==="Escape")done();});
 </script></head><body>
-<h1>Tapeline · ${escapeHtml(s.modeName)} · ${escapeHtml(s.journeyName)}</h1>
+<h1>Tapeline · ${set.title ? `${escapeHtml(set.title)} · ` : ""}${escapeHtml(s.modeName)} · ${escapeHtml(s.journeyName)}</h1>
 <p class="dim">${escapeHtml(s.journeyDescription)}</p>
 <div class="meta">
 <div><span>Key</span> ${escapeHtml(s.keyLabel)}${s.keyFromLive ? " (from Live's scale)" : ""}</div>
@@ -251,6 +356,7 @@ ${step ? `<p class="warn"><b>Do this first:</b> ${escapeHtml(step)}</p>` : ""}
 <ul>${todos}</ul>
 ${failed}
 ${returnsNote}
+${notes.length ? `<ul>${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}
 ${cue.path ? `<p><b>Cue sheet</b>${cue.opened ? " opened in your browser" : ""}: <span class="seed">${escapeHtml(cue.path)}</span></p>` : ""}
 <h2>Borrowed techniques</h2>
 <p>${influences}</p>
@@ -300,14 +406,17 @@ export function activate(activation: ActivationContext) {
         ...(choice.root !== undefined ? { root: choice.root } : {}),
         ...(choice.mode ? { mode: choice.mode } : {}),
       };
-      const set = generateSet({
+      const params: TapelineParams = {
         seed: choice.seed,
         ...(choice.trackMode ? { mode: choice.trackMode } : {}),
         instruments: choice.instruments,
         ...(liveScale ? { liveScale } : {}),
         ...(choice.bpm !== undefined ? { bpm: choice.bpm } : {}),
         ...(Object.keys(key).length > 0 ? { key } : {}),
-      });
+      };
+      // Cue-sheet-only runs reuse the judge's saved picks but never call it.
+      const plan = await planTrack(context, params, settings, buildTracks && choice.samples === "library", buildTracks);
+      const set = plan.set;
       console.log(`[tapeline] seed ${set.seed}: ${set.summary.journeyName}, ${set.summary.keyLabel}, ${set.bpm} BPM`);
       const step = scaleStep(set, liveScale);
       if (!buildTracks) {
@@ -315,16 +424,33 @@ export function activate(activation: ActivationContext) {
         saveAndOpenCueSheet(context, set, step);
         return;
       }
-      const sampleRoot = settings.sampleRoot ?? DEFAULT_SAMPLE_ROOT;
-      const picks = choice.samples === "library" ? await samplePicks(context, set, sampleRoot) : { picks: new Map() as SamplePicks };
-      const report = await applyToLive(context, set, picks.picks);
-      if (picks.note) report.failedDevices.push(picks.note);
-      const cue = saveAndOpenCueSheet(context, set, step, report.samples.map((s) => ({ ...s, path: s.path.startsWith(sampleRoot) ? s.path.slice(sampleRoot.length + 1) : s.path })));
-      await context.ui.showModalDialog(dataUrl(buildSummaryHtml(set, report, cue, step)), 520, 640);
+      const report = await applyToLive(context, set, plan.picks);
+      const cue = saveAndOpenCueSheet(context, set, step, report.samples.map((x) => ({ ...x, path: x.path.startsWith(plan.root) ? x.path.slice(plan.root.length + 1) : x.path })));
+      await context.ui.showModalDialog(dataUrl(buildSummaryHtml(set, report, cue, step, plan.notes)), 520, 640);
     })().catch((e: unknown) => console.error("[tapeline]", e));
   };
   context.commands.registerCommand(COMMAND_ID, () => run(true));
   context.commands.registerCommand(CUE_COMMAND_ID, () => run(false));
+  context.commands.registerCommand(SETTINGS_COMMAND_ID, () => {
+    // Every option spelled out, so the file explains itself. Opens in a text editor.
+    const current = loadSettings(context);
+    const full: Settings = {
+      instruments: current.instruments ?? "live",
+      samples: current.samples ?? "library",
+      sampleRoot: current.sampleRoot ?? DEFAULT_SAMPLE_ROOT,
+      judge: current.judge ?? "auto",
+      judgeModel: current.judgeModel ?? DEFAULT_JUDGE_MODEL,
+      anthropicApiKey: current.anthropicApiKey ?? "",
+    };
+    saveSettings(context, full);
+    const path = settingsPath(context);
+    try {
+      const [cmd, args] = process.platform === "darwin" ? ["open", ["-t", path]] : process.platform === "win32" ? ["notepad", [path]] : ["xdg-open", [path]];
+      spawn(cmd as string, args as string[], { detached: true, stdio: "ignore" }).unref();
+    } catch (e) {
+      console.error("[tapeline] could not open settings", e);
+    }
+  });
   context.commands.registerCommand(LIST_COMMAND_ID, () => {
     try {
       const dir = cueSheetDir(context);
@@ -336,7 +462,7 @@ export function activate(activation: ActivationContext) {
   });
 
   (["MidiTrack", "AudioTrack"] as const).forEach((scope) => {
-    for (const [title, id] of [[MENU_TITLE, COMMAND_ID], [CUE_MENU_TITLE, CUE_COMMAND_ID], [LIST_MENU_TITLE, LIST_COMMAND_ID]] as const) {
+    for (const [title, id] of [[MENU_TITLE, COMMAND_ID], [CUE_MENU_TITLE, CUE_COMMAND_ID], [LIST_MENU_TITLE, LIST_COMMAND_ID], [SETTINGS_MENU_TITLE, SETTINGS_COMMAND_ID]] as const) {
       context.ui
         .registerContextMenuAction(scope, title, id)
         .catch((e: unknown) => console.error(`[tapeline] menu registration failed (${scope})`, e));

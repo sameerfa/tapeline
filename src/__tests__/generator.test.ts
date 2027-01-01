@@ -436,3 +436,65 @@ describe("your sample library", () => {
     expect(pickSamples(lib, labels, plainSet, "Drums")).toEqual(plain);
   });
 });
+
+describe("your MIDI packs", () => {
+  // Format-0 MIDI: C minor triad then Ab major triad, one bar each, 480 ppq.
+  const smf = (() => {
+    const ev: number[] = [];
+    const vlq = (n: number) => { const b = [n & 0x7f]; while ((n >>= 7)) b.unshift((n & 0x7f) | 0x80); return b; };
+    const chord = (pitches: number[], len: number) => {
+      pitches.forEach((p) => ev.push(0, 0x90, p, 100));
+      pitches.forEach((p, i) => ev.push(...vlq(i === 0 ? len : 0), 0x80, p, 0));
+    };
+    ev.push(0, 0xff, 0x03, 4, 0x54, 0x65, 0x73, 0x74); // track name meta event, like every real pack has
+    chord([60, 63, 67], 1920);
+    chord([56, 60, 63], 1920);
+    ev.push(0, 0xff, 0x2f, 0);
+    const trk = [0x4d, 0x54, 0x72, 0x6b, 0, 0, (ev.length >> 8) & 0xff, ev.length & 0xff, ...ev];
+    return new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xe0, ...trk]);
+  })();
+
+  it("reads chords from a MIDI file and the key from pack names", async () => {
+    const { parseMidi } = await import("../midi.js");
+    const { chordsFromNotes, keyFromPath } = await import("../midiBook.js");
+    const notes = parseMidi(smf);
+    expect(notes).toHaveLength(6);
+    expect(notes[3]).toMatchObject({ pitch: 56, start: 4, duration: 4 });
+    expect(chordsFromNotes(notes, 0)).toEqual([{ pcs: [0, 3, 7], bass: 0 }, { pcs: [8, 0, 3], bass: 8 }]);
+    expect(keyFromPath("Unison/x/01 - C Major - A Minor/4 Progressions/1 Diatonic Triads/Minor Progressions/Minor Prog 03 (i-VI).mid")).toEqual({ tonic: 9, minor: true });
+    expect(keyFromPath("SD_EDM_SamplePack/MIDI/Slate Digital EDM Signature Progressions/SD_EDM_49_124_Gm.mid")).toEqual({ tonic: 7, minor: true });
+    expect(keyFromPath("Unison Essential MIDI Basslines/UNISON_Marmite (130 BPM - Em).mid")).toEqual({ tonic: 4, minor: true });
+    expect(keyFromPath("Cymatics - Odyssey MIDI 38 - G# Min.mid")).toEqual({ tonic: 8, minor: true });
+  });
+
+  it("a borrowed progression lands in the run's key and scale, keeps its voicing, and recall stays exact", async () => {
+    const { chordsFromNotes } = await import("../midiBook.js");
+    const { parseMidi } = await import("../midi.js");
+    const chords = chordsFromNotes(parseMidi(smf), 0);
+    const book = { progressions: [{ id: "p1", name: "Test Prog (i-VI)", minor: true, chords }], basslines: [] };
+    const params = { seed: "midi-1", mode: "banger" as const, key: { root: 2, mode: "Dorian" }, midiBook: book, picks: { progression: "p1" } };
+    const set = generateSet(params);
+    expect(set.fromMidi?.progression).toBe("Test Prog (i-VI)");
+    expect(set.progression).toEqual([0, 5]); // i and the (Dorian-fitted) VI
+    const scale = new Set(set.key.intervals.map((i) => (set.key.root + i) % 12));
+    const borrowBars = new Set(set.cueMarkers.filter((m) => m.name.startsWith("BORROWED")).flatMap((m) => [0, 1, 2, 3].map((k) => m.bar + k)));
+    for (const c of clipsFor(set, "chords")) for (const n of c.notes) {
+      if (!borrowBars.has(c.startBar + Math.floor(n.startTime / BEATS_PER_BAR))) expect(scale.has(n.pitch % 12)).toBe(true);
+    }
+    expect(generateSet(params)).toEqual(set);
+    // Without the book, the same seed is the same track as before.
+    const { midiBook: _b, picks: _p, ...plain } = params;
+    expect(generateSet(plain).fromMidi).toBeUndefined();
+    expect(generateSet(plain).sections).toEqual(set.sections);
+  });
+
+  it("the judge's answer is checked, never trusted blindly", async () => {
+    const { parseJudgeAnswer, buildJudgePrompt } = await import("../judge.js");
+    const req = { set: sets[0]!, pads: [{ slot: "Kick · kick", candidates: ["a.wav", "b.wav"] }], progressions: [{ id: "p1", name: "Prog" }] };
+    expect(parseJudgeAnswer('Sure! {"pads":{"Kick · kick":1},"progression":"p1","title":"Fountain Run!!","why":"one pack"}', req))
+      .toEqual({ pads: { "Kick · kick": 1 }, progression: "p1", title: "Fountain Run", why: "one pack" });
+    expect(parseJudgeAnswer('{"pads":{"Kick · kick":7,"Nope · x":0},"progression":"made-up"}', req)).toBeNull();
+    expect(parseJudgeAnswer("no json here", req)).toBeNull();
+    expect(buildJudgePrompt(req)).toContain("1: b.wav");
+  });
+});

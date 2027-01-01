@@ -238,9 +238,11 @@ ul,ol{padding-left:0;list-style:none;display:flex;flex-direction:column;gap:8px}
 .pads{color:var(--dim)}
 ul.samples{gap:3px;font-size:13px}
 </style></head><body>
-<h1>Cue sheet · ${esc(s.modeName)} · ${esc(s.journeyName)}</h1>
+<h1>Cue sheet · ${set.title ? `${esc(set.title)} · ` : ""}${esc(s.modeName)} · ${esc(s.journeyName)}</h1>
 <p class="meta"><b>${esc(s.keyLabel)}</b> · <b>${s.bpm} BPM</b> · ${s.totalBars} bars · ${esc(s.durationLabel)} · seed <span class="seed">${esc(s.seed)}</span></p>
 <p class="meta">Rules this one broke: ${broke}</p>
+${set.fromMidi ? `<p class="meta">From your MIDI packs: ${[set.fromMidi.progression && `chords <b>${esc(set.fromMidi.progression)}</b>`, set.fromMidi.bassline && `bass groove <b>${esc(set.fromMidi.bassline)}</b>`].filter(Boolean).join(" · ")}</p>` : ""}
+${set.judge ? `<p class="meta">Sounds picked by the LLM judge (${esc(set.judge.model)})${set.judge.why ? `: ${esc(set.judge.why)}` : ""}</p>` : ""}
 <div class="legend">
 <span><span class="tag">in the notes</span>already playing, just listen for it</span>
 <span>☐ your job (automation and mix): tick it off when done</span>

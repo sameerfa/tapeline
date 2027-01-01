@@ -24,6 +24,7 @@ import { INSTRUMENT_POOLS, ROLE_BAND, TRACKS, trackFor } from "./templates.js";
 import { profileFor, type Mode } from "./modes.js";
 import { chooseLiberties, describeLiberties } from "./liberties.js";
 import { GOLDEN, chooseJourney, chooseSongForm, layoutJourney, layoutSong, type LaidOutSection } from "./arrangementRecipes.js";
+import { fitProgression } from "./midiBook.js";
 import { CLUB_GENERATORS, SWITCH_SECTION, camelot, chooseClub, clubLabel } from "./club.js";
 import { MUTING_MOVES, mixNote, planAutomation, scheduleMoves } from "./moves.js";
 import { FX_PAD, PART_GENERATORS, chooseStyle, type BorrowWindow, type PartContext, type Style } from "./parts.js";
@@ -198,7 +199,29 @@ export function generateSet(params: TapelineParams): GeneratedSet {
 
   const key = resolveKey(rng.fork("key"), params.liveScale, params.key);
   const harmonyRng = rng.fork("harmony");
-  const progression = chooseProgression(key, harmonyRng);
+  let progression = chooseProgression(key, harmonyRng);
+  // Your MIDI packs: most runs take a progression (with its voicings) from
+  // them. Own dice, so everything else about the seed stays the same.
+  const book = params.midiBook;
+  const bookRng = new SeededRandom(`${seed}:midi`);
+  const fromMidi: { progression?: string; bassline?: string } = {};
+  let voiceBook: Map<number, number[]> | undefined;
+  if (book && book.progressions.length > 0) {
+    const bright = key.intervals[2] === 4;
+    const fits = book.progressions.filter((p) => p.minor !== bright && p.chords.length >= 2);
+    const use = bookRng.chance(0.65);
+    const auto = fits.length > 0 ? bookRng.pick(fits) : undefined;
+    const wanted = params.picks?.progression;
+    const chosen = wanted ? book.progressions.find((p) => p.id === wanted) : use ? auto : undefined;
+    if (chosen) {
+      const fit = fitProgression(key, chosen);
+      if (fit.degrees.length >= 2) {
+        progression = fit.degrees;
+        voiceBook = fit.voices;
+        fromMidi.progression = chosen.name;
+      }
+    }
+  }
   const reharm = reharmonise(key, progression);
   const liberties = chooseLiberties(rng.fork("liberties"), profile);
   const bpmChoices = Object.keys(profile.bpmWeights).map(Number);
@@ -267,6 +290,16 @@ export function generateSet(params: TapelineParams): GeneratedSet {
   let style: Style = chooseStyle(rng.fork("style"), liberties.peakFourFloor, profile);
   if (club) {
     style = { ...style, club, chords: club.chords, chopStyle: "rhythmic", bassRegister: club.flavor === "wave" ? "sub" : "mid" };
+  }
+  // Some runs play one of your basslines (Bass mode keeps its grime/wave/kuthu bass).
+  if (!club && book && book.basslines.length > 0) {
+    const use = bookRng.chance(0.4);
+    const groove = bookRng.pick(book.basslines);
+    if (use && groove.notes.length >= 3) {
+      const first = groove.notes[0]!.offset;
+      style = { ...style, bass: "groove", bassGroove: groove.notes.map((n) => ({ at: n.at, dur: n.dur, rel: n.offset - first })) };
+      fromMidi.bassline = groove.name;
+    }
   }
   const generatorFor = (role: Role) => (club ? CLUB_GENERATORS[role] : undefined) ?? PART_GENERATORS[role];
   const partsRng = rng.fork("parts");
@@ -348,6 +381,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     moves: sectionMoves,
     style,
     rng: r,
+    ...(voiceBook ? { voiceBook } : {}),
     ...(borrow ? { borrow } : {}),
   });
 
@@ -509,6 +543,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
       clubLabel(club),
       `${style.chords} keys in ${style.voicing} voicings`,
       "rhythmic vocal chops",
+      ...(fromMidi.progression ? [`chords from your MIDI: ${fromMidi.progression}`] : []),
     ].join(" · ") : [
       `${style.kickName} kick`,
       `${style.bass} ${style.bassRegister === "mid" ? "mid-range bassline" : "sub bass"}`,
@@ -516,6 +551,8 @@ export function generateSet(params: TapelineParams): GeneratedSet {
       `${style.acid.length}-step acid`,
       `${style.percCycle.length}-step perc`,
       ...(band.has("chops") ? [style.chopStyle === "pad" ? "vocal pads" : "rhythmic vocal chops"] : []),
+      ...(fromMidi.progression ? [`chords from your MIDI: ${fromMidi.progression}`] : []),
+      ...(fromMidi.bassline ? [`bass groove from your MIDI: ${fromMidi.bassline}`] : []),
     ].join(" · "),
     palette: instruments === "own"
       ? "your own synths (synth tracks left empty)"
@@ -548,6 +585,7 @@ export function generateSet(params: TapelineParams): GeneratedSet {
     },
     ...(dj ? { dj } : {}),
     ...(club ? { flavors: { main: club.flavor, switchTo: club.switchFlavor } } : {}),
+    ...(fromMidi.progression || fromMidi.bassline ? { fromMidi } : {}),
   };
 }
 

@@ -24,12 +24,13 @@ import { DRUM } from "./templates.js";
 import { moveAt } from "./moves.js";
 import { type ModeProfile } from "./modes.js";
 import { type ClubStyle } from "./club.js";
+import { snapPitch } from "./midiBook.js";
 
 export const STEP = 0.25; // one 16th note in beats
 
 export type MotifNote = { bar: 0 | 1; step: number; degree: number; steps: number; accent: boolean; ghost: boolean };
 export type AcidStep = { rest: boolean; offset: number; octave: boolean; accent: boolean; slide: boolean };
-export type BassStyle = "rolling" | "offbeat" | "syncopated" | "pulse" | "walking";
+export type BassStyle = "rolling" | "offbeat" | "syncopated" | "pulse" | "walking" | "groove";
 export type ChordStyle = "stabs" | "push" | "breath" | "broken" | "swell";
 
 export type Style = {
@@ -79,6 +80,8 @@ export type Style = {
   };
   /** Bass mode only: grime / wave / kuthu drums and bass (see club.ts). */
   club?: ClubStyle;
+  /** A bassline from your MIDI packs: two bars, semitones from its first note. */
+  bassGroove?: { at: number; dur: number; rel: number }[];
 };
 
 /** The one out-of-scale chord, section-relative bars [fromBar, toBar). */
@@ -100,6 +103,8 @@ export type PartContext = {
   borrow?: BorrowWindow;
   /** Hold the chord that leads back into bar 1 at the very end. */
   loopEnding: boolean;
+  /** Voicings from your MIDI packs, per scale degree. */
+  voiceBook?: Map<number, number[]>;
 };
 
 // ---------------------------------------------------------------------------
@@ -509,6 +514,17 @@ function bassPart(ctx: PartContext): Note[] {
           notes.push(note(s === 14 ? root + 12 : root, o + s * STEP, 0.18, energy(ctx, s % 2 === 0 ? 104 : 74), s % 2 === 0 ? 1 : 0.85));
         }
         break;
+      case "groove": {
+        // Your bassline's shape, moved onto this chord and into the scale.
+        const half = (bar % 2) * 4;
+        const [lo, hi] = ctx.style.bassRegister === "mid" ? [36, 55] : [28, 47];
+        for (const g of ctx.style.bassGroove ?? []) {
+          if (g.at < half || g.at >= half + 4) continue;
+          const pitch = fold(snapPitch(ctx.key, root + g.rel), lo, hi);
+          notes.push(note(pitch, o + g.at - half, Math.max(0.1, Math.min(g.dur, half + 4 - g.at)) * 0.95, energy(ctx, g.at === half ? 114 : 98)));
+        }
+        break;
+      }
       case "walking": {
         const next = bar + 1 < ctx.lengthBars ? chordAt(ctx, bar + 1) : degree;
         const dir = next >= degree ? 1 : -1;
@@ -563,6 +579,8 @@ function chordsPart(ctx: PartContext): Note[] {
   let voicedKey = "";
   const voiceFor = (bar: number): number[] => {
     if (inBorrow(ctx, bar) && ctx.borrow) return voicePitchClasses(ctx.borrow.pcs, 52, 79, prev, true);
+    const book = ctx.voiceBook?.get(chordAt(ctx, bar));
+    if (book) return voicePitchClasses(book, 52, 79, prev, true);
     return voiceChord(ctx.key, chordAt(ctx, bar), st.voicing, 52, 79, prev);
   };
   for (let bar = 0; bar < ctx.lengthBars; bar++) {
