@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { writeCueSheetIndex } from "./cueSheetIndex.js";
 import { candidatesFor, type SampleEntry } from "./library.js";
 import { loadLibrary, type Library } from "./sampleScan.js";
-import { askJudge } from "./judge.js";
+import { askJudge, judgeModelFor, type JudgeProvider } from "./judge.js";
 import { SeededRandom } from "./random.js";
 import { type SamplePicks } from "./abletonAdapter.js";
 import { tmpdir } from "node:os";
@@ -106,10 +106,10 @@ async function planTrack(
     }
   }
 
-  const apiKey = settings.anthropicApiKey?.trim();
+  const access = judgeAccess(settings);
   if (!judged && mayAskJudge && settings.judge !== "off") {
-    if (!apiKey) {
-      notes.push("LLM judge: off. To turn it on, put your Anthropic API key in Tapeline: Open Settings");
+    if (!access) {
+      notes.push("LLM judge: off. To turn it on, put your OpenAI API key in Tapeline: Open Settings");
     } else if (lib) {
       const rel = (p: string): string => (p.startsWith(root) ? p.slice(root.length + 1) : p);
       const bright = set.key.intervals[2] === 4;
@@ -118,9 +118,9 @@ async function planTrack(
         .slice(0, 16)
         .map((p) => ({ id: p.id, name: p.name }));
       const pads = slots.filter((x) => x.candidates.length > 0).map((x) => ({ slot: slotOf(x.track, x.label), candidates: x.candidates.map((c) => rel(c.path)) }));
-      const model = settings.judgeModel?.trim() || DEFAULT_JUDGE_MODEL;
+      const model = judgeModelFor(access.provider, settings.judgeModel);
       const result = await withinProgress(context, `Tapeline: the LLM judge (${model}) is picking your sounds...`, () =>
-        askJudge({ set, pads, progressions }, { apiKey, model }));
+        askJudge({ set, pads, progressions }, { ...access, model }));
       if (result.answer) {
         const a = result.answer;
         judged = {
@@ -206,12 +206,25 @@ type Settings = {
   sampleRoot?: string;
   /** "auto": ask the LLM judge when there's a key and internet. "off": never. */
   judge?: "auto" | "off";
+  /** Which API the judge uses. Empty: whichever key is filled in (OpenAI first). */
+  judgeProvider?: JudgeProvider | "";
+  /** Empty: the provider's default (OpenAI "chat-latest", which follows their newest model). */
   judgeModel?: string;
-  /** Your Anthropic API key (console.anthropic.com). Stays in this file, on your Mac. */
+  /** API keys stay in this file, on your Mac. Fill in one. */
+  openaiApiKey?: string;
   anthropicApiKey?: string;
 };
 const DEFAULT_SAMPLE_ROOT = "/Volumes/5am33r/Samples";
-const DEFAULT_JUDGE_MODEL = "claude-sonnet-5-5";
+/** Which provider and key the judge uses, or null when no key is set. */
+function judgeAccess(settings: Settings): { provider: JudgeProvider; apiKey: string } | null {
+  const openai = settings.openaiApiKey?.trim();
+  const anthropic = settings.anthropicApiKey?.trim();
+  if (settings.judgeProvider === "anthropic" && anthropic) return { provider: "anthropic", apiKey: anthropic };
+  if (settings.judgeProvider === "openai" && openai) return { provider: "openai", apiKey: openai };
+  if (openai) return { provider: "openai", apiKey: openai };
+  if (anthropic) return { provider: "anthropic", apiKey: anthropic };
+  return null;
+}
 function settingsPath(context: ExtensionContext<"1.0.0">): string {
   return join(context.environment.storageDirectory ?? context.environment.tempDirectory ?? tmpdir(), "settings.json");
 }
@@ -439,7 +452,10 @@ export function activate(activation: ActivationContext) {
       samples: current.samples ?? "library",
       sampleRoot: current.sampleRoot ?? DEFAULT_SAMPLE_ROOT,
       judge: current.judge ?? "auto",
-      judgeModel: current.judgeModel ?? DEFAULT_JUDGE_MODEL,
+      judgeProvider: current.judgeProvider ?? "",
+      // The old default was a Claude model; clear it so each provider uses its own default.
+      judgeModel: current.judgeModel === "claude-sonnet-5-5" ? "" : (current.judgeModel ?? ""),
+      openaiApiKey: current.openaiApiKey ?? "",
       anthropicApiKey: current.anthropicApiKey ?? "",
     };
     saveSettings(context, full);

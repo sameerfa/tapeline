@@ -1,4 +1,5 @@
 // The LLM judge: one call per track, when there's an API key and internet.
+// Works with OpenAI (Chat Completions) or Anthropic (Messages).
 // It sees the track (mode, key, BPM, sections and their moods) plus
 // shortlists of your samples and MIDI progressions, and picks a kit that
 // belongs together, the progression that fits the mood, and a title.
@@ -77,26 +78,60 @@ export function parseJudgeAnswer(text: string, req: JudgeRequest): JudgeAnswer |
   return { pads, ...(prog ? { progression: prog } : {}), ...(title ? { title } : {}), ...(why ? { why } : {}) };
 }
 
-export type JudgeConfig = { apiKey: string; model: string; timeoutMs?: number };
+export type JudgeProvider = "openai" | "anthropic";
+export type JudgeConfig = { provider: JudgeProvider; apiKey: string; model: string; timeoutMs?: number };
 
-/** One Messages API call. Null on any failure (offline, timeout, bad key, bad JSON). */
+/** `chat-latest` follows OpenAI's current ChatGPT model, so it survives model renames. */
+export const DEFAULT_MODELS: Record<JudgeProvider, string> = { openai: "chat-latest", anthropic: "claude-sonnet-5-5" };
+
+/** The model to use: yours if it belongs to the provider, else the provider's default. */
+export function judgeModelFor(provider: JudgeProvider, configured?: string): string {
+  const m = configured?.trim() ?? "";
+  if (!m) return DEFAULT_MODELS[provider];
+  const claude = /^claude/i.test(m);
+  return provider === "anthropic" ? (claude ? m : DEFAULT_MODELS.anthropic) : claude ? DEFAULT_MODELS.openai : m;
+}
+
+async function callModel(cfg: JudgeConfig, user: string, signal: AbortSignal): Promise<string> {
+  if (cfg.provider === "openai") {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      signal,
+      headers: { authorization: `Bearer ${cfg.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        model: cfg.model,
+        // Reasoning models count their thinking in this budget too.
+        max_completion_tokens: 4000,
+        messages: [{ role: "system", content: SYSTEM }, { role: "user", content: user }],
+      }),
+    });
+    if (!res.ok) throw new Error(`the OpenAI API said ${res.status}`);
+    const data = (await res.json()) as { choices?: { message?: { content?: string | null } }[] };
+    return data.choices?.[0]?.message?.content ?? "";
+  }
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    signal,
+    headers: { "x-api-key": cfg.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: cfg.model, max_tokens: 1500, system: SYSTEM, messages: [{ role: "user", content: user }] }),
+  });
+  if (!res.ok) throw new Error(`the Anthropic API said ${res.status}`);
+  const data = (await res.json()) as { content?: { type: string; text?: string }[] };
+  return (data.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+}
+
+/** One API call. Null on any failure (offline, timeout, bad key, bad JSON). */
 export async function askJudge(req: JudgeRequest, cfg: JudgeConfig): Promise<{ answer: JudgeAnswer | null; error?: string }> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 25000);
+  const timer = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 40000);
   try {
-    const res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      signal: controller.signal,
-      headers: { "x-api-key": cfg.apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: cfg.model, max_tokens: 1500, system: SYSTEM, messages: [{ role: "user", content: buildJudgePrompt(req) }] }),
-    });
-    if (!res.ok) return { answer: null, error: `the API said ${res.status}` };
-    const data = (await res.json()) as { content?: { type: string; text?: string }[] };
-    const text = (data.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("");
+    const text = await callModel(cfg, buildJudgePrompt(req), controller.signal);
     const answer = parseJudgeAnswer(text, req);
     return answer ? { answer } : { answer: null, error: "the answer wasn't usable" };
-  } catch {
-    return { answer: null, error: controller.signal.aborted ? "it took too long" : "no internet connection" };
+  } catch (e) {
+    if (controller.signal.aborted) return { answer: null, error: "it took too long" };
+    const message = e instanceof Error ? e.message : "";
+    return { answer: null, error: message.includes("API said") ? message : "no internet connection" };
   } finally {
     clearTimeout(timer);
   }

@@ -496,5 +496,10 @@ describe("your MIDI packs", () => {
     expect(parseJudgeAnswer('{"pads":{"Kick · kick":7,"Nope · x":0},"progression":"made-up"}', req)).toBeNull();
     expect(parseJudgeAnswer("no json here", req)).toBeNull();
     expect(buildJudgePrompt(req)).toContain("1: b.wav");
+    const { judgeModelFor } = await import("../judge.js");
+    expect(judgeModelFor("openai")).toBe("chat-latest");
+    expect(judgeModelFor("openai", "claude-sonnet-5-5")).toBe("chat-latest"); // a Claude name never goes to OpenAI
+    expect(judgeModelFor("openai", "gpt-6.2-sol")).toBe("gpt-6.2-sol");
+    expect(judgeModelFor("anthropic", "gpt-6.2-sol")).toBe("claude-sonnet-5-5");
   });
 });

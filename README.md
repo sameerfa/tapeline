@@ -216,13 +216,15 @@ basslines' grooves on the chords. Full-song MIDI (the `/Volumes/5am33r/MIDI`
 folder: covers of real songs) is left alone on purpose.
 
 **LLM judge (optional).** Right-click → Tapeline: Open Settings, paste an
-Anthropic API key into `anthropicApiKey`. Then, when you're online, one call
+OpenAI API key into `openaiApiKey` (or an Anthropic one into
+`anthropicApiKey`). OpenAI's default model is `chat-latest`, which follows
+their newest ChatGPT model; put a specific one in `judgeModel` if you like. Then, when you're online, one call
 per track sees the track (mode, key, BPM, sections, moods) plus shortlists
 of your samples and progressions, and picks a kit that belongs together, the
 progression that fits, and a title. It judges by pack/folder/file names (it
 can't hear). Its picks are saved per seed, so recalling a track gives the
 same track. No key, offline or a bad answer: the rule-based picks stand.
-`judge: "off"` turns it off; `judgeModel` picks the model.
+`judge: "off"` turns it off; `judgeProvider` picks the API when both keys are set.
 
 ## Requirements
 
